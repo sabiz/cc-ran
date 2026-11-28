@@ -12,6 +12,8 @@ const test_files = [_][]const u8{
     "tests/hook_input_test.zig",
     "tests/session_file_test.zig",
     "tests/transcript_test.zig",
+    "tests/paths_test.zig",
+    "tests/platform_test.zig",
 };
 
 pub fn build(b: *std.Build) void {

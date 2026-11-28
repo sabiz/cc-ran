@@ -8,6 +8,8 @@ pub const rank = @import("rank.zig");
 pub const hook_input = @import("hook_input.zig");
 pub const session_file = @import("sources/session_file.zig");
 pub const transcript = @import("sources/transcript.zig");
+pub const paths = @import("paths.zig");
+pub const platform = @import("platform/platform.zig");
 pub const sqlite_c = @import("sqlite_c");
 
 /// contracts/schema/001_init.sql
