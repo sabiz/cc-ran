@@ -12,7 +12,9 @@ pub const ExecCallback = ?*const fn (?*anyopaque, c_int, [*c][*c]u8, [*c][*c]u8)
 pub const SQLITE_OK: c_int = 0;
 pub const SQLITE_BUSY: c_int = 5;
 pub const SQLITE_LOCKED: c_int = 6;
+pub const SQLITE_READONLY: c_int = 8;
 pub const SQLITE_CANTOPEN: c_int = 14;
+pub const SQLITE_CONSTRAINT: c_int = 19;
 pub const SQLITE_ROW: c_int = 100;
 pub const SQLITE_DONE: c_int = 101;
 
@@ -42,12 +44,15 @@ pub extern fn sqlite3_bind_text(stmt: ?*sqlite3_stmt, index: c_int, value: [*]co
 pub extern fn sqlite3_bind_null(stmt: ?*sqlite3_stmt, index: c_int) c_int;
 pub extern fn sqlite3_step(stmt: ?*sqlite3_stmt) c_int;
 pub extern fn sqlite3_column_int64(stmt: ?*sqlite3_stmt, column: c_int) i64;
+pub extern fn sqlite3_column_double(stmt: ?*sqlite3_stmt, column: c_int) f64;
 pub extern fn sqlite3_column_text(stmt: ?*sqlite3_stmt, column: c_int) ?[*:0]const u8;
 pub extern fn sqlite3_column_bytes(stmt: ?*sqlite3_stmt, column: c_int) c_int;
 pub extern fn sqlite3_column_type(stmt: ?*sqlite3_stmt, column: c_int) c_int;
 pub extern fn sqlite3_finalize(stmt: ?*sqlite3_stmt) c_int;
 pub extern fn sqlite3_reset(stmt: ?*sqlite3_stmt) c_int;
 pub extern fn sqlite3_busy_timeout(db: ?*sqlite3, ms: c_int) c_int;
+/// 直前の INSERT、UPDATE、DELETE で変わった行の数。
+pub extern fn sqlite3_changes(db: ?*sqlite3) c_int;
 pub extern fn sqlite3_errmsg(db: ?*sqlite3) [*:0]const u8;
 pub extern fn sqlite3_wal_checkpoint_v2(db: ?*sqlite3, z_db: ?[*:0]const u8, e_mode: c_int, pn_log: ?*c_int, pn_ckpt: ?*c_int) c_int;
 pub extern fn sqlite3_free(ptr: ?*anyopaque) void;

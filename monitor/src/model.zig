@@ -4,6 +4,8 @@ pub const Attention = enum { needs_permission, needs_input, @"error", done, work
 pub const ContextLevel = enum { ok, warn, critical, unknown };
 pub const WindowSource = enum { config, builtin, observed, fallback, unknown };
 pub const Kind = enum { interactive, bg, unknown };
+/// イベントとセッションの出どころ。v1 は local だけを書く。
+pub const Origin = enum { local, cloud };
 pub const FileStatus = enum { busy, idle, unknown };
 
 /// events の 1 行。spec §2.1 の許可リストにある項目だけを持つ。

@@ -346,7 +346,7 @@ pub const Store = struct {
     pub fn commit(self: *Store) !void;
     pub fn rollback(self: *Store) void;
 };
-pub const SessionRow = struct { /* sessions の全列。Task 6 の RED で確定する */ };
+pub const SessionRow = struct { /* sessions の全列（22 列、同じ順）。定義は monitor/src/store.zig */ };
 ```
 
 - [ ] **Step 1 [Claude]:** テストを書く（すべて一時ディレクトリの実ファイルの DB）。
