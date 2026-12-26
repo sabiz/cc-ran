@@ -48,12 +48,22 @@ const model = @import("../model.zig");
 const store_mod = @import("../store.zig");
 const context = @import("../context.zig");
 const config_mod = @import("../config.zig");
+const reducer = @import("../reducer.zig");
+const rank = @import("../rank.zig");
+const session_file = @import("../sources/session_file.zig");
+const transcript = @import("../sources/transcript.zig");
 
 const Io = std.Io;
 const Allocator = std.mem.Allocator;
 const Store = store_mod.Store;
+const SessionRow = store_mod.SessionRow;
 const ModelTable = context.ModelTable;
 const Config = config_mod.Config;
+const AttentionState = model.AttentionState;
+const SessionFile = session_file.SessionFile;
+
+/// 1 回の eventsAfter で読む件数。溜まっていれば、なくなるまで繰り返す。
+const event_batch_size: u32 = 500;
 
 /// pid が分からない（Hook だけの）行を、最後の活動から消すまでの時間（24 時間）。
 pub const hook_only_ttl_ms: i64 = 24 * 60 * 60 * 1000;
@@ -79,9 +89,212 @@ pub const Context = struct {
     prober: Prober,
 };
 
+/// tick の中で扱う 1 セッション分。row は書き込む値、file はこの tick で見つかったセッションファイル。
+const Entry = struct {
+    row: SessionRow,
+    file: ?SessionFile = null,
+    deleted: bool = false,
+};
+
 /// 1 回分の処理。上の流れと規則のとおり。
 pub fn tick(ctx: *Context, now: i64) !void {
-    _ = ctx;
-    _ = now;
-    return error.NotImplemented;
+    var arena_state = std.heap.ArenaAllocator.init(ctx.gpa);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+
+    // 1. 今の sessions の行。session_id で引けるようにする。
+    var entries: std.StringArrayHashMapUnmanaged(Entry) = .empty;
+    for (try ctx.store.loadSessions(arena)) |row| {
+        try entries.put(arena, row.session_id, .{ .row = row });
+    }
+
+    // 2. まだ処理していない events を、溜まっている分すべて適用する。
+    var processed_seq = try ctx.store.lastProcessedSeq();
+    var last_hook_at: ?i64 = null;
+    while (true) {
+        const events = try ctx.store.eventsAfter(arena, processed_seq, event_batch_size);
+        for (events) |stored| {
+            const ev = stored.row;
+            const gop = try entries.getOrPut(arena, ev.session_id);
+            if (!gop.found_existing) {
+                gop.value_ptr.* = .{ .row = newRow(ev.session_id, reducer.initial(ev.received_at), ev.received_at) };
+            }
+            applyEvent(&gop.value_ptr.row, stored.seq, ev);
+            processed_seq = stored.seq;
+            last_hook_at = @max(last_hook_at orelse ev.received_at, ev.received_at);
+        }
+        if (events.len < event_batch_size) break;
+    }
+
+    // 3. セッションファイルを統合する。
+    for (try session_file.scanDir(ctx.io, arena, ctx.sessions_dir)) |file| {
+        if (entries.getPtr(file.session_id)) |entry| {
+            mergeFile(entry, file, now);
+            continue;
+        }
+        // 死んだプロセスのファイルからは行を作らない（消した行が生き返らないように）。
+        if (isDead(ctx, file.pid, file.proc_start)) continue;
+        const at = file.status_updated_at orelse now;
+        const gop = try entries.getOrPut(arena, file.session_id);
+        gop.value_ptr.* = .{ .row = newRow(file.session_id, reducer.initial(at), at) };
+        mergeFile(gop.value_ptr, file, now);
+    }
+
+    // 4〜8. 行ごとに、生存確認、reconcile、コンテキスト、表示名、削除の判定。
+    var survivors: std.ArrayList(*Entry) = .empty;
+    for (entries.values()) |*entry| {
+        const row = &entry.row;
+
+        if (row.attention != .ended) {
+            if (row.pid) |pid| {
+                if (isDead(ctx, pid, row.proc_start)) {
+                    setState(row, .{ .attention = .ended, .since = now }, now);
+                }
+            }
+        }
+
+        if (entry.file) |file| {
+            setState(row, reducer.reconcile(stateOf(row), file.status, file.status_updated_at, now), now);
+        }
+
+        try updateContext(ctx, arena, row);
+        row.display_name = session_file.displayName(row.name, row.cwd, row.session_id);
+
+        if (shouldDelete(row, ctx.config, now)) {
+            entry.deleted = true;
+        } else {
+            try survivors.append(arena, entry);
+        }
+    }
+
+    // 9. 残った行の順位。
+    const inputs = try arena.alloc(rank.RankInput, survivors.items.len);
+    for (survivors.items, inputs) |entry, *input| {
+        input.* = .{
+            .session_id = entry.row.session_id,
+            .attention = entry.row.attention,
+            .level = entry.row.context_level,
+            .last_activity_at = entry.row.last_activity_at,
+        };
+    }
+    const ranks = try arena.alloc(i64, inputs.len);
+    try rank.assign(arena, inputs, ranks);
+    for (survivors.items, ranks) |entry, sort_rank| entry.row.sort_rank = sort_rank;
+
+    // 10. 書き込みは 1 つのトランザクションで。失敗したら何も残さない。
+    try ctx.store.begin();
+    errdefer ctx.store.rollback();
+    for (entries.values()) |entry| {
+        if (entry.deleted) {
+            try ctx.store.deleteSession(entry.row.session_id);
+        } else {
+            try ctx.store.upsertSession(entry.row);
+        }
+    }
+    try ctx.store.markProcessed(processed_seq, last_hook_at);
+    try ctx.store.pruneEvents(processed_seq, now - event_retention_ms);
+    try ctx.store.commit();
+}
+
+fn newRow(session_id: []const u8, state: AttentionState, at: i64) SessionRow {
+    return .{
+        .session_id = session_id,
+        .display_name = session_id,
+        .attention = state.attention,
+        .attention_since = state.since,
+        .last_activity_at = at,
+        .sort_rank = 0,
+    };
+}
+
+fn stateOf(row: *const SessionRow) AttentionState {
+    return .{ .attention = row.attention, .since = row.attention_since, .agent_id = row.attention_agent_id };
+}
+
+/// attention を next にする。ended になったときだけ ended_at = ended_at（もとから ended なら動かさない）。
+/// ended でなくなったら ended_at = null。
+fn setState(row: *SessionRow, next: AttentionState, ended_at: i64) void {
+    const was_ended = row.attention == .ended;
+    row.attention = next.attention;
+    row.attention_since = next.since;
+    row.attention_agent_id = next.agent_id;
+    if (next.attention != .ended) {
+        row.ended_at = null;
+    } else if (!was_ended) {
+        row.ended_at = ended_at;
+    }
+}
+
+fn applyEvent(row: *SessionRow, seq: i64, ev: model.EventRow) void {
+    if (ev.cwd) |cwd| row.cwd = cwd;
+    if (ev.transcript_path) |path| row.transcript_path = path;
+    if (ev.model) |model_id| row.model = model_id;
+    if (ev.disable_1m orelse false) row.disable_1m = true;
+    setState(row, reducer.apply(stateOf(row), ev), ev.received_at);
+    row.last_event_seq = seq;
+    row.last_activity_at = @max(row.last_activity_at, ev.received_at);
+}
+
+fn mergeFile(entry: *Entry, file: SessionFile, now: i64) void {
+    const row = &entry.row;
+    const same_process = row.pid == file.pid and optionalEql(row.proc_start, file.proc_start);
+    row.pid = file.pid;
+    row.proc_start = file.proc_start;
+    if (file.name) |name| row.name = name;
+    if (file.kind != .unknown) row.kind = file.kind;
+    if (row.cwd == null) row.cwd = file.cwd;
+    if (file.status_updated_at) |updated_at| row.last_activity_at = @max(row.last_activity_at, updated_at);
+
+    // Hook のイベントがまだない行は、ファイルの status で代用する。
+    // ended の行は、同じプロセスのファイルが残っているだけなら ended のまま。
+    if (row.last_event_seq == null and !(row.attention == .ended and same_process)) {
+        const target: model.Attention = if (file.status == .busy) .working else .idle;
+        if (target != row.attention) {
+            setState(row, .{ .attention = target, .since = file.status_updated_at orelse now }, now);
+        }
+    }
+    entry.file = file;
+}
+
+fn optionalEql(a: ?[]const u8, b: ?[]const u8) bool {
+    const a_value = a orelse return b == null;
+    const b_value = b orelse return false;
+    return std.mem.eql(u8, a_value, b_value);
+}
+
+/// pid が死んでいるか、記録の proc_start と OS の値がどちらもあって異なれば true。
+fn isDead(ctx: *Context, pid: i64, recorded_start: ?[]const u8) bool {
+    if (!ctx.prober.isAlive(ctx.prober.ctx, pid)) return true;
+    const recorded = recorded_start orelse return false;
+    const actual = ctx.prober.processStart(ctx.prober.ctx, ctx.gpa, pid) orelse return false;
+    defer ctx.gpa.free(actual);
+    return !std.mem.eql(u8, recorded, actual);
+}
+
+fn updateContext(ctx: *Context, arena: Allocator, row: *SessionRow) !void {
+    var used: ?u64 = null;
+    if (row.transcript_path) |path| {
+        const usage = transcript.readUsage(ctx.io, ctx.gpa, path) catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            else => null,
+        };
+        if (usage) |u| {
+            defer ctx.gpa.free(u.model);
+            row.model = try arena.dupe(u8, u.model);
+            used = u.used;
+        }
+    }
+    const window = context.resolveWindow(ctx.table, ctx.config, row.model, used, row.disable_1m);
+    row.context_used_tokens = if (used) |u| std.math.cast(i64, u) else null;
+    row.context_window_tokens = if (window.tokens) |w| std.math.cast(i64, w) else null;
+    row.window_source = window.source;
+    row.context_level = context.level(used, window.tokens, ctx.config);
+}
+
+fn shouldDelete(row: *const SessionRow, config: *const Config, now: i64) bool {
+    if (row.attention == .ended) {
+        const ended_at = row.ended_at orelse now;
+        return now - ended_at >= config.ended_grace_ms;
+    }
+    return row.pid == null and now - row.last_activity_at >= hook_only_ttl_ms;
 }
