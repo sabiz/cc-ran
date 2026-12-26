@@ -1,0 +1,17 @@
+//! `cc-ran <サブコマンド>` の振り分け（spec §1.2）。
+//!
+//! - `hook` → commands/hook.zig の run。
+//! - `daemon` → commands/daemon.zig の run。
+//! - `status` と `doctor` は Task 9 で足す。それまでは、不明なサブコマンドと同じ扱い。
+//! - 引数なしと不明なサブコマンドは、使い方を stderr に出して 1 を返す（Task 9 でテストする）。
+//!   2 は使わない（Hook の exit 2 は Claude Code をブロックするため）。
+
+const std = @import("std");
+const hook = @import("commands/hook.zig");
+const daemon = @import("commands/daemon.zig");
+
+/// プロセスの終了コードを返す。
+pub fn run(init: std.process.Init) u8 {
+    _ = init;
+    return 0;
+}
