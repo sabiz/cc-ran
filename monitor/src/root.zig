@@ -11,6 +11,7 @@ pub const transcript = @import("sources/transcript.zig");
 pub const paths = @import("paths.zig");
 pub const platform = @import("platform/platform.zig");
 pub const store = @import("store.zig");
+pub const tick = @import("daemon/tick.zig");
 pub const sqlite_c = @import("sqlite_c");
 
 /// contracts/schema/001_init.sql
