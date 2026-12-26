@@ -10,8 +10,15 @@ const std = @import("std");
 const hook = @import("commands/hook.zig");
 const daemon = @import("commands/daemon.zig");
 
+const usage = "usage: cc-ran <hook|daemon>\n";
+
 /// プロセスの終了コードを返す。
 pub fn run(init: std.process.Init) u8 {
-    _ = init;
-    return 0;
+    const args = init.minimal.args.toSlice(init.arena.allocator()) catch return 1;
+    if (args.len >= 2) {
+        if (std.mem.eql(u8, args[1], "hook")) return hook.run(init);
+        if (std.mem.eql(u8, args[1], "daemon")) return daemon.run(init);
+    }
+    std.Io.File.stderr().writeStreamingAll(init.io, usage) catch {};
+    return 1;
 }

@@ -33,8 +33,31 @@ pub fn processStart(gpa: std.mem.Allocator, pid: i64) !?[]u8 {
 
 pub fn spawnDetached(io: std.Io, gpa: std.mem.Allocator, argv: []const []const u8, cwd: []const u8) !void {
     _ = io;
-    _ = gpa;
-    _ = argv;
-    _ = cwd;
-    return error.NotImplemented;
+    // fork の後はメモリを確保しないので、必要なものは先に作る。
+    const argv_z = try gpa.allocSentinel(?[*:0]const u8, argv.len, null);
+    defer gpa.free(argv_z);
+    var owned: usize = 0;
+    defer for (argv_z[0..owned]) |arg| gpa.free(std.mem.span(arg.?));
+    for (argv, 0..) |arg, i| {
+        argv_z[i] = try gpa.dupeSentinel(u8, arg, 0);
+        owned += 1;
+    }
+    const cwd_z = try gpa.dupeSentinel(u8, cwd, 0);
+    defer gpa.free(cwd_z);
+
+    const pid = std.c.fork();
+    if (pid < 0) return error.SpawnFailed;
+    if (pid > 0) return;
+
+    // 子：新しいセッションにして、Hook の stdio を手放し、作業ディレクトリを移ってから起動し直す。
+    _ = std.c.setsid();
+    const null_fd = std.c.open("/dev/null", .{ .ACCMODE = .RDWR });
+    if (null_fd >= 0) {
+        _ = std.c.dup2(null_fd, 0);
+        _ = std.c.dup2(null_fd, 1);
+        _ = std.c.dup2(null_fd, 2);
+    }
+    _ = std.c.chdir(cwd_z.ptr);
+    _ = std.c.execve(argv_z[0].?, argv_z.ptr, @ptrCast(std.c.environ));
+    std.c._exit(127);
 }

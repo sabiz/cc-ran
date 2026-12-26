@@ -57,10 +57,83 @@ pub fn processStart(gpa: std.mem.Allocator, pid: i64) !?[]u8 {
     return try std.fmt.allocPrint(gpa, "{d}", .{result_time});
 }
 
+const StartupInfoW = extern struct {
+    cb: u32 = @sizeOf(StartupInfoW),
+    reserved: ?[*:0]u16 = null,
+    desktop: ?[*:0]u16 = null,
+    title: ?[*:0]u16 = null,
+    x: u32 = 0,
+    y: u32 = 0,
+    x_size: u32 = 0,
+    y_size: u32 = 0,
+    x_count_chars: u32 = 0,
+    y_count_chars: u32 = 0,
+    fill: u32 = 0,
+    flags: u32 = 0,
+    show_window: u16 = 0,
+    reserved2_size: u16 = 0,
+    reserved2: ?*u8 = null,
+    std_input: ?*anyopaque = null,
+    std_output: ?*anyopaque = null,
+    std_error: ?*anyopaque = null,
+};
+const ProcessInformation = extern struct {
+    process: ?std.os.windows.HANDLE = null,
+    thread: ?std.os.windows.HANDLE = null,
+    process_id: u32 = 0,
+    thread_id: u32 = 0,
+};
+// 切り離して起動するための CreateProcessW と、その引数の構造体。
+extern "kernel32" fn CreateProcessW(app: ?[*:0]const u16, cmd: ?[*:0]u16, pa: ?*anyopaque, ta: ?*anyopaque, inherit: std.os.windows.BOOL, flags: u32, env: ?*anyopaque, dir: ?[*:0]const u16, si: *StartupInfoW, pi: *ProcessInformation) callconv(.winapi) std.os.windows.BOOL;
+
+const DETACHED_PROCESS: u32 = 0x00000008;
+const CREATE_NEW_PROCESS_GROUP: u32 = 0x00000200;
+const CREATE_NO_WINDOW: u32 = 0x08000000;
+
+/// argv を、CommandLineToArgvW の規則で 1 本のコマンドラインにする。
+fn appendQuoted(list: *std.ArrayList(u8), gpa: std.mem.Allocator, arg: []const u8) !void {
+    try list.append(gpa, '"');
+    var backslashes: usize = 0;
+    for (arg) |ch| {
+        if (ch == '\\') {
+            backslashes += 1;
+            continue;
+        }
+        if (ch == '"') {
+            try list.appendNTimes(gpa, '\\', backslashes * 2 + 1);
+        } else {
+            try list.appendNTimes(gpa, '\\', backslashes);
+        }
+        backslashes = 0;
+        try list.append(gpa, ch);
+    }
+    try list.appendNTimes(gpa, '\\', backslashes * 2);
+    try list.append(gpa, '"');
+}
+
 pub fn spawnDetached(io: std.Io, gpa: std.mem.Allocator, argv: []const []const u8, cwd: []const u8) !void {
     _ = io;
-    _ = gpa;
-    _ = argv;
-    _ = cwd;
-    return error.NotImplemented;
+    var line: std.ArrayList(u8) = .empty;
+    defer line.deinit(gpa);
+    for (argv, 0..) |arg, i| {
+        if (i > 0) try line.append(gpa, ' ');
+        try appendQuoted(&line, gpa, arg);
+    }
+    const app_w = try std.unicode.wtf8ToWtf16LeAllocZ(gpa, argv[0]);
+    defer gpa.free(app_w);
+    const line_w = try std.unicode.wtf8ToWtf16LeAllocZ(gpa, line.items);
+    defer gpa.free(line_w);
+    const cwd_w = try std.unicode.wtf8ToWtf16LeAllocZ(gpa, cwd);
+    defer gpa.free(cwd_w);
+
+    // ハンドルを引き継がない（bInheritHandles = FALSE）。Hook の stdout のパイプを daemon に持たせないため。
+    // 環境変数は親から引き継ぐ（env = null）。
+    var startup: StartupInfoW = .{};
+    var info: ProcessInformation = .{};
+    const flags = DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW;
+    if (CreateProcessW(app_w.ptr, line_w.ptr, null, null, .FALSE, flags, null, cwd_w.ptr, &startup, &info) == .FALSE) {
+        return error.SpawnFailed;
+    }
+    if (info.thread) |handle| std.os.windows.CloseHandle(handle);
+    if (info.process) |handle| std.os.windows.CloseHandle(handle);
 }
