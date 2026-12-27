@@ -138,10 +138,25 @@ pub fn spawnDetached(io: std.Io, gpa: std.mem.Allocator, argv: []const []const u
     if (info.process) |handle| std.os.windows.CloseHandle(handle);
 }
 
+// コンソールに UTF-16 で書くための API（writeText）。
+extern "kernel32" fn GetConsoleMode(console: std.os.windows.HANDLE, mode: *std.os.windows.DWORD) callconv(.winapi) std.os.windows.BOOL;
+extern "kernel32" fn WriteConsoleW(console: std.os.windows.HANDLE, buffer: [*]const u16, length: std.os.windows.DWORD, written: ?*std.os.windows.DWORD, reserved: ?*anyopaque) callconv(.winapi) std.os.windows.BOOL;
+
 pub fn writeText(io: std.Io, gpa: std.mem.Allocator, file: std.Io.File, text: []const u8) !void {
-    _ = io;
-    _ = gpa;
-    _ = file;
-    _ = text;
-    return error.NotImplemented;
+    // GetConsoleMode が失敗するなら、コンソールではない（パイプやファイル）。
+    var mode: std.os.windows.DWORD = 0;
+    if (GetConsoleMode(file.handle, &mode) == .FALSE) return file.writeStreamingAll(io, text);
+    const wide = std.unicode.wtf8ToWtf16LeAlloc(gpa, text) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        // UTF-8 として正しくない文字列は、変換せずにそのまま書く。
+        error.InvalidWtf8 => return file.writeStreamingAll(io, text),
+    };
+    defer gpa.free(wide);
+    var rest: []const u16 = wide;
+    while (rest.len > 0) {
+        const length: std.os.windows.DWORD = @intCast(@min(rest.len, 8192));
+        var written: std.os.windows.DWORD = 0;
+        if (WriteConsoleW(file.handle, rest.ptr, length, &written, null) == .FALSE or written == 0) return error.WriteFailed;
+        rest = rest[written..];
+    }
 }

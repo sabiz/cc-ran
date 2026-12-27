@@ -11,8 +11,48 @@
 //! - DB を読めなければ、理由を stderr（platform.writeText）に出して 1 を返す。
 
 const std = @import("std");
+const builtin = @import("builtin");
+const paths = @import("../paths.zig");
+const platform = @import("../platform/platform.zig");
+const Store = @import("../store.zig").Store;
+
+const busy_timeout_ms: i32 = 1_000;
+const no_data = "データなし（まだ Hook を受け取っていません。`cc-ran doctor` で導入の状態を確かめられます）\n";
 
 pub fn run(init: std.process.Init) u8 {
-    _ = init;
+    const arena = init.arena.allocator();
+    show(init) catch |err| {
+        const message = std.fmt.allocPrint(arena, "cc-ran status: DB を読めません: {s}\n", .{@errorName(err)}) catch return 1;
+        platform.writeText(init.io, arena, std.Io.File.stderr(), message) catch {};
+        return 1;
+    };
     return 0;
+}
+
+fn show(init: std.process.Init) !void {
+    const io = init.io;
+    const arena = init.arena.allocator();
+    const stdout = std.Io.File.stdout();
+    const data_dir = try paths.dataDir(arena, init.environ_map, builtin.os.tag);
+    const db_path = try std.fmt.allocPrintSentinel(arena, "{s}{c}cc-ran.db", .{ data_dir, std.fs.path.sep }, 0);
+    std.Io.Dir.cwd().access(io, db_path, .{}) catch |err| switch (err) {
+        error.FileNotFound => return platform.writeText(io, arena, stdout, no_data),
+        else => return err,
+    };
+
+    var store = try Store.open(db_path, .read_only, busy_timeout_ms);
+    defer store.close();
+    const views = try store.listSessionViews(arena);
+
+    var out: std.ArrayList(u8) = .empty;
+    if (views.len == 0) try out.appendSlice(arena, "セッションなし\n");
+    for (views) |view| {
+        const context = if (view.context_ratio) |ratio|
+            try std.fmt.allocPrint(arena, "{d}%", .{@as(i64, @intFromFloat(@round(ratio * 100)))})
+        else
+            "-";
+        const estimated = if (view.window_source == .fallback) " 推定" else "     ";
+        try out.print(arena, "{s:<16} {s:>4}{s}  {s}\n", .{ @tagName(view.attention), context, estimated, view.display_name });
+    }
+    try platform.writeText(io, arena, stdout, out.items);
 }

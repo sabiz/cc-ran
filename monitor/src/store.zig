@@ -161,6 +161,10 @@ pub const Store = struct {
             return if (self.isNull(column)) null else self.int(column);
         }
 
+        fn optReal(self: *Stmt, column: c_int) ?f64 {
+            return if (self.isNull(column)) null else c.sqlite3_column_double(self.raw, column);
+        }
+
         /// 文字列を arena にコピーして返す（SQLite の指す先は次の step や finalize で無効になる）。
         fn text(self: *Stmt, arena: std.mem.Allocator, column: c_int) ![]const u8 {
             const ptr = c.sqlite3_column_text(self.raw, column) orelse return "";
@@ -443,15 +447,33 @@ pub const Store = struct {
 
     /// 公開 VIEW の v_sessions を、sort_rank の昇順（同じなら session_id の昇順）で読む。read_only の接続でも使える。
     pub fn listSessionViews(self: *Store, arena: std.mem.Allocator) ![]SessionView {
-        _ = self;
-        _ = arena;
-        return error.NotImplemented;
+        var stmt = try Stmt.prepare(self.db, "SELECT session_id, display_name, attention, context_ratio, window_source, sort_rank FROM v_sessions ORDER BY sort_rank, session_id");
+        defer stmt.deinit();
+        var views: std.ArrayList(SessionView) = .empty;
+        while (try stmt.step()) {
+            try views.append(arena, .{
+                .session_id = try stmt.text(arena, 0),
+                .display_name = try stmt.text(arena, 1),
+                .attention = try stmt.enumValue(model.Attention, 2),
+                .context_ratio = stmt.optReal(3),
+                .window_source = try stmt.enumValue(model.WindowSource, 4),
+                .sort_rank = stmt.int(5),
+            });
+        }
+        return views.items;
     }
 
     /// v_monitor の daemon_alive、daemon_heartbeat_at、hooks_seen と、monitor_state.last_hook_at。read_only の接続でも使える。
     pub fn monitorView(self: *Store) !MonitorView {
-        _ = self;
-        return error.NotImplemented;
+        var stmt = try Stmt.prepare(self.db, "SELECT v.daemon_alive, v.daemon_heartbeat_at, v.hooks_seen, m.last_hook_at FROM v_monitor AS v, monitor_state AS m");
+        defer stmt.deinit();
+        if (!try stmt.step()) return error.SqliteFailed;
+        return .{
+            .daemon_alive = stmt.int(0) == 1,
+            .daemon_heartbeat_at = stmt.optInt(1),
+            .hooks_seen = stmt.int(2) == 1,
+            .last_hook_at = stmt.optInt(3),
+        };
     }
 
     /// BEGIN IMMEDIATE。ロックが取れなければ error.Busy。

@@ -63,9 +63,6 @@ pub fn spawnDetached(io: std.Io, gpa: std.mem.Allocator, argv: []const []const u
 }
 
 pub fn writeText(io: std.Io, gpa: std.mem.Allocator, file: std.Io.File, text: []const u8) !void {
-    _ = io;
     _ = gpa;
-    _ = file;
-    _ = text;
-    return error.NotImplemented;
+    return file.writeStreamingAll(io, text);
 }

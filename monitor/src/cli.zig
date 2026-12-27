@@ -12,7 +12,7 @@ const daemon = @import("commands/daemon.zig");
 const status = @import("commands/status.zig");
 const doctor = @import("commands/doctor.zig");
 
-const usage = "usage: cc-ran <hook|daemon>\n";
+const usage = "usage: cc-ran <hook|daemon|status|doctor>\n";
 
 /// プロセスの終了コードを返す。
 pub fn run(init: std.process.Init) u8 {
