@@ -61,3 +61,11 @@ pub fn spawnDetached(io: std.Io, gpa: std.mem.Allocator, argv: []const []const u
     _ = std.c.execve(argv_z[0].?, argv_z.ptr, @ptrCast(std.c.environ));
     std.c._exit(127);
 }
+
+pub fn writeText(io: std.Io, gpa: std.mem.Allocator, file: std.Io.File, text: []const u8) !void {
+    _ = io;
+    _ = gpa;
+    _ = file;
+    _ = text;
+    return error.NotImplemented;
+}

@@ -38,3 +38,10 @@ pub fn processStart(gpa: std.mem.Allocator, pid: i64) !?[]u8 {
 pub fn spawnDetached(io: std.Io, gpa: std.mem.Allocator, argv: []const []const u8, cwd: []const u8) !void {
     return impl.spawnDetached(io, gpa, argv, cwd);
 }
+
+/// file（stdout か stderr）に UTF-8 の文字列 text を書く（`cc-ran status` と `doctor` の出力）。
+/// - Windows で file がコンソールなら、UTF-16 にして WriteConsoleW で書く（コードページに関係なく文字化けしない）。
+/// - それ以外（パイプ、ファイル、macOS）は、text のバイト列をそのまま書く。
+pub fn writeText(io: std.Io, gpa: std.mem.Allocator, file: std.Io.File, text: []const u8) !void {
+    return impl.writeText(io, gpa, file, text);
+}

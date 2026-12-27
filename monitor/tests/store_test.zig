@@ -809,6 +809,137 @@ test "store.insertEvent: Busy within 300 ms while another connection holds the w
     try std.testing.expectEqual(@as(?i64, 1), try raw.int("SELECT COUNT(*) FROM events"));
 }
 
+// ---------------------------------------------------------------------------
+// listSessionViews と monitorView（status と doctor が読むもの）
+// ---------------------------------------------------------------------------
+
+fn viewSession(session_id: []const u8, display_name: []const u8, sort_rank: i64) SessionRow {
+    var row = minimalSession(session_id);
+    row.display_name = display_name;
+    row.sort_rank = sort_rank;
+    return row;
+}
+
+fn realNow() i64 {
+    return std.Io.Clock.real.now(std.testing.io).toMilliseconds();
+}
+
+test "store.listSessionViews: rows come in sort_rank order, ties by session_id" {
+    var t = try TestDb.init(null);
+    defer t.deinit();
+    var store = try t.openReady();
+    defer store.close();
+    try store.upsertSession(viewSession("s-c", "third", 2));
+    try store.upsertSession(viewSession("s-b", "second-b", 1));
+    try store.upsertSession(viewSession("s-z", "first", 0));
+    try store.upsertSession(viewSession("s-a", "second-a", 1));
+
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    const views = try store.listSessionViews(arena_state.allocator());
+    try std.testing.expectEqual(@as(usize, 4), views.len);
+    const expected = [_][]const u8{ "s-z", "s-a", "s-b", "s-c" };
+    for (expected, views) |id, view| try std.testing.expectEqualStrings(id, view.session_id);
+    try std.testing.expectEqual(@as(i64, 1), views[1].sort_rank);
+    try std.testing.expectEqualStrings("second-a", views[1].display_name);
+}
+
+test "store.listSessionViews: attention, context_ratio and window_source come from v_sessions" {
+    var t = try TestDb.init(null);
+    defer t.deinit();
+    var store = try t.openReady();
+    defer store.close();
+    var known = viewSession("s1", "表示名 テスト", 0);
+    known.attention = .needs_permission;
+    known.context_used_tokens = 50_000;
+    known.context_window_tokens = 200_000;
+    known.window_source = .fallback;
+    try store.upsertSession(known);
+    var unknown = viewSession("s2", "no usage", 1);
+    unknown.attention = .@"error";
+    unknown.context_window_tokens = 200_000;
+    try store.upsertSession(unknown);
+
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    const views = try store.listSessionViews(arena_state.allocator());
+    try std.testing.expectEqual(@as(usize, 2), views.len);
+    try std.testing.expectEqualStrings("表示名 テスト", views[0].display_name);
+    try std.testing.expectEqual(cc_ran.model.Attention.needs_permission, views[0].attention);
+    try std.testing.expectEqual(@as(?f64, 0.25), views[0].context_ratio);
+    try std.testing.expectEqual(cc_ran.model.WindowSource.fallback, views[0].window_source);
+    try std.testing.expectEqual(cc_ran.model.Attention.@"error", views[1].attention);
+    try std.testing.expectEqual(@as(?f64, null), views[1].context_ratio);
+    try std.testing.expectEqual(cc_ran.model.WindowSource.unknown, views[1].window_source);
+}
+
+test "store.listSessionViews: works on a read_only connection, and strings outlive it" {
+    var t = try TestDb.init(null);
+    defer t.deinit();
+    var writer = try t.openReady();
+    defer writer.close();
+
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    {
+        var reader = try t.open(.read_only);
+        defer reader.close();
+        try std.testing.expectEqual(@as(usize, 0), (try reader.listSessionViews(arena_state.allocator())).len);
+    }
+    try writer.upsertSession(viewSession("s1", "読み取り専用", 0));
+    var reader = try t.open(.read_only);
+    const views = try reader.listSessionViews(arena_state.allocator());
+    reader.close();
+    try std.testing.expectEqual(@as(usize, 1), views.len);
+    try std.testing.expectEqualStrings("s1", views[0].session_id);
+    try std.testing.expectEqualStrings("読み取り専用", views[0].display_name);
+}
+
+test "store.monitorView: a fresh database has no daemon, no hooks and no last hook" {
+    var t = try TestDb.init(null);
+    defer t.deinit();
+    var store = try t.openReady();
+    store.close();
+
+    var reader = try t.open(.read_only);
+    defer reader.close();
+    const view = try reader.monitorView();
+    try std.testing.expect(!view.daemon_alive);
+    try std.testing.expectEqual(@as(?i64, null), view.daemon_heartbeat_at);
+    try std.testing.expect(!view.hooks_seen);
+    try std.testing.expectEqual(@as(?i64, null), view.last_hook_at);
+}
+
+test "store.monitorView: follows the heartbeat, hooks_seen and last_hook_at" {
+    var t = try TestDb.init(null);
+    defer t.deinit();
+    var writer = try t.openReady();
+    defer writer.close();
+    var reader = try t.open(.read_only);
+    defer reader.close();
+
+    const now = realNow();
+    try std.testing.expect(try writer.tryAcquireDaemonLock(4242, null, now));
+    try writer.insertEvent(minimalEvent(now, "s1"));
+    var view = try reader.monitorView();
+    try std.testing.expect(view.daemon_alive);
+    try std.testing.expectEqual(@as(?i64, now), view.daemon_heartbeat_at);
+    try std.testing.expect(view.hooks_seen);
+    try std.testing.expectEqual(@as(?i64, null), view.last_hook_at);
+
+    // heartbeat が daemon_stale_ms（10 秒）より古くなると daemon_alive は 0。
+    try std.testing.expect(try writer.heartbeat(4242, now - 60_000));
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    const seq = (try writer.eventsAfter(arena_state.allocator(), 0, 10))[0].seq;
+    try writer.markProcessed(seq, t0);
+    view = try reader.monitorView();
+    try std.testing.expect(!view.daemon_alive);
+    try std.testing.expectEqual(@as(?i64, now - 60_000), view.daemon_heartbeat_at);
+    try std.testing.expect(view.hooks_seen);
+    try std.testing.expectEqual(@as(?i64, t0), view.last_hook_at);
+}
+
 comptime {
     std.testing.refAllDecls(cc_ran.store);
 }

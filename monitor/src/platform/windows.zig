@@ -137,3 +137,11 @@ pub fn spawnDetached(io: std.Io, gpa: std.mem.Allocator, argv: []const []const u
     if (info.thread) |handle| std.os.windows.CloseHandle(handle);
     if (info.process) |handle| std.os.windows.CloseHandle(handle);
 }
+
+pub fn writeText(io: std.Io, gpa: std.mem.Allocator, file: std.Io.File, text: []const u8) !void {
+    _ = io;
+    _ = gpa;
+    _ = file;
+    _ = text;
+    return error.NotImplemented;
+}

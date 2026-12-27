@@ -44,6 +44,25 @@ pub const SessionRow = struct {
     sort_rank: i64,
 };
 
+/// v_sessions の 1 行のうち、`cc-ran status` が表示するもの。文字列は arena で確保したもの。
+pub const SessionView = struct {
+    session_id: []const u8,
+    display_name: []const u8,
+    attention: model.Attention,
+    /// context_ratio。使用量かウィンドウが分からなければ null。
+    context_ratio: ?f64,
+    window_source: model.WindowSource,
+    sort_rank: i64,
+};
+
+/// v_monitor と monitor_state.last_hook_at。`cc-ran doctor` が表示する。
+pub const MonitorView = struct {
+    daemon_alive: bool,
+    daemon_heartbeat_at: ?i64,
+    hooks_seen: bool,
+    last_hook_at: ?i64,
+};
+
 pub const Store = struct {
     db: *c.sqlite3,
 
@@ -420,6 +439,19 @@ pub const Store = struct {
     /// WAL を DB に書き戻し、WAL ファイルを 0 バイトにする（TRUNCATE）。読み手がいて終わらなければ error.Busy。
     pub fn checkpoint(self: *Store) !void {
         try returnErrorIfNeeded(c.sqlite3_wal_checkpoint_v2(self.db, null, c.SQLITE_CHECKPOINT_TRUNCATE, null, null));
+    }
+
+    /// 公開 VIEW の v_sessions を、sort_rank の昇順（同じなら session_id の昇順）で読む。read_only の接続でも使える。
+    pub fn listSessionViews(self: *Store, arena: std.mem.Allocator) ![]SessionView {
+        _ = self;
+        _ = arena;
+        return error.NotImplemented;
+    }
+
+    /// v_monitor の daemon_alive、daemon_heartbeat_at、hooks_seen と、monitor_state.last_hook_at。read_only の接続でも使える。
+    pub fn monitorView(self: *Store) !MonitorView {
+        _ = self;
+        return error.NotImplemented;
     }
 
     /// BEGIN IMMEDIATE。ロックが取れなければ error.Busy。

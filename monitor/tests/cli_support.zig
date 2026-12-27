@@ -1,4 +1,4 @@
-//! CLI のテスト（cli_hook_test.zig、cli_daemon_test.zig）の共通処理。
+//! CLI のテスト（cli_hook_test.zig、cli_daemon_test.zig、cli_status_test.zig）の共通処理。
 //! ビルドした本物の cc-ran（test_options.cc_ran_exe）を子プロセスとして実行する。
 //! 環境変数は、CC_RAN_HOME と CLAUDE_CONFIG_DIR を一時ディレクトリに向け、
 //! CC_RAN_DAEMON_MAX_RUNTIME_MS で daemon が自分で終わるようにする。
@@ -182,6 +182,25 @@ pub const Fixture = struct {
         });
         defer child.kill(io);
         return self.finish(&child, input, start);
+    }
+
+    /// `cc-ran <args...>` を実行する（stdin は空）。env が null なら fixture の環境変数。作業ディレクトリは一時ディレクトリ。
+    pub fn runCli(self: *Fixture, args: []const []const u8, env: ?*const std.process.Environ.Map) !RunResult {
+        const argv = try self.arena().alloc([]const u8, args.len + 1);
+        argv[0] = self.exe;
+        @memcpy(argv[1..], args);
+        const start = nowMs();
+        var child = try std.process.spawn(io, .{
+            .argv = argv,
+            .environ_map = env orelse &self.env,
+            .cwd = .{ .path = try self.path(".") },
+            .stdin = .pipe,
+            .stdout = .pipe,
+            .stderr = .pipe,
+            .create_no_window = true,
+        });
+        defer child.kill(io);
+        return self.finish(&child, "", start);
     }
 
     /// stdin に input を書いて閉じ、stdout と stderr を終わりまで読み、終了を待つ。
