@@ -1,0 +1,73 @@
+name: release
+
+# タグ `monitor/v<ver>`（例 monitor/v0.1.0）を push すると、監視側の cc-ran を 2 ターゲット分ビルドし、
+# cc-ran-<ver>-windows-x64.zip と cc-ran-<ver>-macos-arm64.zip を GitHub Release に添付する（spec §10.2、§10.3）。
+# タグの push はリポジトリの持ち主が行う。UI 側（`ui/v*`）は plan 02 で足す。
+on:
+  push:
+    tags:
+      - "monitor/v*"
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: monitor
+    steps:
+      - uses: actions/checkout@v7
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: 0.17.1
+      - run: zig build test
+
+  release:
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: mlugg/setup-zig@v2
+        with:
+          version: 0.17.1
+      - name: Build and package
+        shell: bash
+        run: |
+          set -euo pipefail
+          ver="${GITHUB_REF_NAME#monitor/v}"
+          if [ -z "$ver" ] || [ "$ver" = "$GITHUB_REF_NAME" ]; then
+            echo "tag must look like monitor/v<version>: $GITHUB_REF_NAME" >&2
+            exit 1
+          fi
+          mkdir -p dist
+          build() {
+            local target="$1" name="$2" binary="$3"
+            rm -rf monitor/zig-out
+            (cd monitor && zig build -Dtarget="$target" -Doptimize=ReleaseSafe)
+            # 実行ファイルだけを入れる（Windows の .pdb は入れない）。
+            zip -j "dist/cc-ran-${ver}-${name}.zip" "monitor/zig-out/bin/${binary}"
+          }
+          build x86_64-windows windows-x64 cc-ran.exe
+          build aarch64-macos macos-arm64 cc-ran
+          ls -l dist
+          unzip -l "dist/cc-ran-${ver}-windows-x64.zip"
+          unzip -l "dist/cc-ran-${ver}-macos-arm64.zip"
+      - name: Create the release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          ver="${GITHUB_REF_NAME#monitor/v}"
+          gh release create "$GITHUB_REF_NAME" dist/*.zip \
+            --verify-tag \
+            --title "cc-ran monitor ${ver}" \
+            --generate-notes

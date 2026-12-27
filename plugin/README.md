@@ -12,9 +12,11 @@ Claude Code のセッションイベントを、`cc-ran hook` で cc-ran の監�
 2. Claude Code で次を実行します。
 
    ```text
-   /plugin marketplace add <このリポジトリのパス、または GitHub のリポジトリ>
+   /plugin marketplace add sabiz/cc-ran
    /plugin install cc-ran@cc-ran
    ```
+
+   リポジトリを手元に clone している場合は、`sabiz/cc-ran` の代わりにそのパスも使えます。
 
 ## 解除
 
