@@ -81,3 +81,25 @@ plan 01 への注意：
 - **daemon の復旧**：ユーザーの判断で、SessionStart だけでなく、すべての Hook で heartbeat を確認して起動する。
 - **ユーザーの中断**：公式の Hook リファレンスに「`Stop` はユーザーの中断では発火しない」とある。セッションファイルの `status` で `working` を補正する（spec §3.2）。
 - **daemon の作業ディレクトリ**：データディレクトリにする。spike では null（親の cwd を継承）で動かしていた。
+
+## plan 01 の E2E（2026-12-27、Windows、一部だけ）
+
+`fc65af3` を手元で `ReleaseSafe` でビルドし、README の手順で `%LOCALAPPDATA%\cc-ran\bin\` に置いて PATH に追加した結果です。プラグインは `/plugin marketplace add <リポジトリのパス>` で追加しました（`cc-ran@cc-ran` は以前から入っていた）。
+
+**確認できたこと：**
+
+- `/plugin marketplace add` でローカルのパスを追加できる（「Added marketplace: cc-ran」）。§12-6 の未確認だった経路のうち、ローカルのパスの場合。
+- Hook を受け取る前の `cc-ran doctor`：DB とデータの「まだありません」、daemon の停止中、プラグインの導入手順が出る。PATH の上の `cc-ran.exe` を見つける。
+- セッションを再起動した後の `cc-ran doctor`：DB は書き込み可、daemon は動作中、Hook の受信はあり（最後の時刻つき）。Hook から daemon が切り離して起動された。
+- Windows Terminal で、`cc-ran doctor` の日本語が文字化けしない（WriteConsoleW の経路）。
+
+**後回しにしたこと（plan 01 Task 10 Step 3 の残り）：**
+
+- 承認のダイアログ（`needs_permission`、許可と拒否）と、表示中のセッションファイルの `status`（spec §3.2 の `needs_*` の補正を決めるため）。
+- `done` → `working`、Esc での中断から `idle`、Esc でダイアログを閉じたときの状態。
+- `/clear` と `/resume` で行が重複しないこと、`/exit` の後の `ended` と 5 分後の削除、ターミナルを閉じた後の daemon。
+- daemon を止めた後の復旧、並列のサブエージェントの承認待ち。
+- `/plugin marketplace add sabiz/cc-ran`（GitHub の経路）と、Release の zip からの導入。
+- Mac での確認（Task 10 Step 5、`procStart` の形式を含む）。
+
+**気づいたこと：** `cc-ran doctor` の最後の Hook の時刻は UTC で出るので、日本時間と 9 時間ずれて見える（直すかどうかは未定）。
