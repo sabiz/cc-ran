@@ -72,9 +72,6 @@ pub fn build(b: *std.Build) void {
     const test_filters = b.option([]const []const u8, "test-filter", "Run only tests whose name contains this text") orelse &.{};
 
     const test_step = b.step("test", "Run tests");
-    // CLI のテスト（tests/cli_*.zig）は本物の cc-ran を何度も起動して時間を測るので、互いに同時には走らせない。
-    // 同時に走ると、コアの少ない CI（macos-latest）でプロセスの起動が遅れ、1 秒の上限を超える。
-    var previous_cli_run: ?*std.Build.Step = null;
     for (test_files) |path| {
         const tests = b.addTest(.{
             .filters = test_filters,
@@ -87,11 +84,6 @@ pub fn build(b: *std.Build) void {
             }),
         });
         tests.root_module.addOptions("test_options", test_options);
-        const run = b.addRunArtifact(tests);
-        if (std.mem.startsWith(u8, path, "tests/cli_")) {
-            if (previous_cli_run) |previous| run.step.dependOn(previous);
-            previous_cli_run = &run.step;
-        }
-        test_step.dependOn(&run.step);
+        test_step.dependOn(&b.addRunArtifact(tests).step);
     }
 }

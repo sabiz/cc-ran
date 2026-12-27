@@ -93,6 +93,11 @@ test "cli hook: a bad environment exits 0 with empty stdout (guard)" {
     defer env.deinit();
     try expectQuietSuccess(try f.runHookWith(input, .{ .env = &env }));
 
+    // 比べるための、ロックがないときの hook（プロセスの起動と終了にかかる時間の目安）。
+    const baseline = try f.runHook(input);
+    try expectQuietSuccess(baseline);
+    const events_before = f.eventCount();
+
     // 別の接続が書き込みロックを持ったまま：busy_timeout の後にイベントを捨てて、1 秒以内に終わる。
     var raw = try f.raw();
     defer raw.close();
@@ -100,8 +105,11 @@ test "cli hook: a bad environment exits 0 with empty stdout (guard)" {
     const result = try f.runHook(input);
     raw.mustExec("ROLLBACK") catch {};
     try expectQuietSuccess(result);
+    if (result.elapsed_ms >= 1_000) {
+        std.debug.print("\nhook with the DB locked took {d} ms (without the lock: {d} ms)\n", .{ result.elapsed_ms, baseline.elapsed_ms });
+    }
     try std.testing.expect(result.elapsed_ms < 1_000);
-    try std.testing.expectEqual(@as(i64, 0), f.eventCount());
+    try std.testing.expectEqual(events_before, f.eventCount());
 }
 
 test "cli hook: the database and WAL never contain body text" {
