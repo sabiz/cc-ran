@@ -237,4 +237,17 @@ public sealed class DbPollerTests : IDisposable
         Assert.Single(_updates);
         poller.Dispose();
     }
+    [Fact]
+    public void PollNow_after_Dispose_does_nothing()
+    {
+        var db = Db("one-of-each");
+        var poller = StartPoller(db.Path);
+        poller.Dispose();
+        db.Exec("UPDATE sessions SET display_name = 'renamed' WHERE session_id = 's-done'");
+
+        poller.PollNow();
+        poller.Start();
+
+        Assert.Single(_updates);
+    }
 }

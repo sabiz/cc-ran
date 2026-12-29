@@ -14,21 +14,85 @@ public sealed class DbPoller(SessionDbReader reader, TimeProvider time) : IDispo
     /// <summary>読み直す間隔（spec §9）。</summary>
     public static readonly TimeSpan Interval = TimeSpan.FromSeconds(1);
 
-    private readonly SessionDbReader _reader = reader;
-    private readonly TimeProvider _time = time;
+    // 読み取りと通知を 1 つずつ順に行う（タイマーと PollNow が重なっても、通知の順が入れ替わらない）。
+    private readonly Lock _gate = new();
+    private ITimer? _timer;
+    private Snapshot? _last;
+    private bool _disposed;
 
     /// <summary>中身が変わったときの新しい状態。</summary>
     public event Action<Snapshot>? Updated;
 
-    /// <summary>1 回読んで知らせ、タイマーを始める。</summary>
+    /// <summary>1 回読んで知らせ、タイマーを始める。2 回目以降の呼び出しは何もしない。</summary>
     public void Start()
     {
-        _ = (_reader, _time, Updated);
-        throw new NotImplementedException();
+        lock (_gate)
+        {
+            if (_disposed || _timer is not null)
+            {
+                return;
+            }
+
+            PollLocked();
+            _timer = time.CreateTimer(_ => PollNow(), null, Interval, Interval);
+        }
     }
 
     /// <summary>今すぐ読み、変わっていれば知らせる（テストと手動更新用）。</summary>
-    public void PollNow() => throw new NotImplementedException();
+    public void PollNow()
+    {
+        lock (_gate)
+        {
+            if (!_disposed)
+            {
+                PollLocked();
+            }
+        }
+    }
 
-    public void Dispose() => throw new NotImplementedException();
+    public void Dispose()
+    {
+        lock (_gate)
+        {
+            _disposed = true;
+            _timer?.Dispose();
+            _timer = null;
+        }
+    }
+
+    private void PollLocked()
+    {
+        var snapshot = reader.Read();
+        if (_last is not null && SameContent(_last, snapshot))
+        {
+            return;
+        }
+
+        _last = snapshot;
+        Notify(snapshot);
+    }
+
+    private void Notify(Snapshot snapshot)
+    {
+        if (Updated is not { } handlers)
+        {
+            return;
+        }
+
+        foreach (var handler in handlers.GetInvocationList().Cast<Action<Snapshot>>())
+        {
+            try
+            {
+                handler(snapshot);
+            }
+            catch (Exception)
+            {
+                // 受け手の失敗でポーリングを止めない。
+            }
+        }
+    }
+
+    /// <summary>Snapshot の record の等価は行のリストを参照で比べるので、中身で比べる。</summary>
+    private static bool SameContent(Snapshot a, Snapshot b) =>
+        a.Kind == b.Kind && Equals(a.Monitor, b.Monitor) && a.Sessions.SequenceEqual(b.Sessions);
 }
