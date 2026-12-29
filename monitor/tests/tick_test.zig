@@ -241,6 +241,14 @@ const Raw = struct {
         _ = c.sqlite3_close_v2(self.db);
     }
 
+    /// 結果を返さない SQL を 1 つ実行する。
+    fn exec(self: *Raw, sql: [:0]const u8) !void {
+        if (c.sqlite3_exec(self.db, sql, null, null, null) != c.SQLITE_OK) {
+            std.debug.print("exec failed: {s}\n", .{c.sqlite3_errmsg(self.db)});
+            return error.RawExecFailed;
+        }
+    }
+
     fn prepare(self: *Raw, sql: []const u8) !?*c.sqlite3_stmt {
         var stmt: ?*c.sqlite3_stmt = null;
         if (c.sqlite3_prepare_v2(self.db, sql.ptr, @intCast(sql.len), &stmt, null) != c.SQLITE_OK) {
@@ -410,6 +418,143 @@ test "tick: clear ends the old session and starts the new one with the same pid"
     try f.expectAttention("old", "ended");
     try f.expectAttention("new", "idle");
     try std.testing.expectEqual(@as(?i64, 100), try f.tableInt("new", "pid"));
+}
+
+test "tick: a resume hook that arrives before the new session file does not end the session" {
+    const f = try Fixture.init();
+    defer f.deinit();
+    try f.prober.setAlive(100, "start-A");
+    try f.writeSessionFile(.{ .pid = 100, .sessionId = "s1", .procStart = "start-A" });
+    try f.insert(sessionStart(t0, "s1", "startup"));
+    try f.tick(t0 + 100);
+
+    // /exit：プロセス 100 が終わり、ファイルも消える。
+    try f.insert(event(t0 + 200, "s1", "SessionEnd"));
+    f.prober.kill(100);
+    try f.removeSessionFile(100);
+    try f.tick(t0 + 300);
+    try f.expectAttention("s1", "ended");
+
+    // `claude --resume s1`：新しいプロセス 200 の Hook が、200.json より先に届く。
+    try f.prober.setAlive(200, "start-B");
+    try f.insert(sessionStart(t0 + 400, "s1", "resume"));
+    try f.tick(t0 + 500);
+    try f.expectAttention("s1", "idle");
+
+    // ファイルが現れた後の承認待ちも取りこぼさない。
+    try f.writeSessionFile(.{ .pid = 200, .sessionId = "s1", .procStart = "start-B" });
+    try f.insert(event(t0 + 600, "s1", "PermissionRequest"));
+    try f.tick(t0 + 700);
+    try f.expectAttention("s1", "needs_permission");
+    try std.testing.expectEqual(@as(?i64, 200), try f.tableInt("s1", "pid"));
+}
+
+test "tick: SessionStart compact keeps the pid" {
+    const f = try Fixture.init();
+    defer f.deinit();
+    try f.prober.setAlive(100, null);
+    try f.writeSessionFile(.{ .pid = 100, .sessionId = "s1" });
+    try f.insert(sessionStart(t0, "s1", "startup"));
+    try f.tick(t0 + 100);
+
+    // compact は同じプロセスの続き。ファイルが見えない tick でも、記録した pid で生存確認を続ける。
+    f.sessions_dir = try f.path("no-such-dir");
+    try f.insert(sessionStart(t0 + 200, "s1", "compact"));
+    f.prober.kill(100);
+    try f.tick(t0 + 300);
+    try f.expectAttention("s1", "ended");
+}
+
+test "tick: when one session has a stale file and a live file, the live one wins" {
+    const f = try Fixture.init();
+    defer f.deinit();
+    // クラッシュで残った古いファイルと、再開した新しいプロセスのファイル。
+    // ディレクトリを読む順序に左右されないよう、名前の順と書く順の両方を変えた 2 組を使う。
+    try f.prober.setAlive(1234, null);
+    try f.writeSessionFile(.{ .pid = 1234, .sessionId = "s1", .statusUpdatedAt = t0 });
+    try f.writeSessionFile(.{ .pid = 30000, .sessionId = "s1", .statusUpdatedAt = t0 + 50 });
+    try f.writeSessionFile(.{ .pid = 1000, .sessionId = "s2", .statusUpdatedAt = t0 + 50 });
+    try f.prober.setAlive(2000, null);
+    try f.writeSessionFile(.{ .pid = 2000, .sessionId = "s2", .statusUpdatedAt = t0 });
+    try f.tick(t0 + 100);
+
+    try f.expectAttention("s1", "idle");
+    try std.testing.expectEqual(@as(?i64, 1234), try f.tableInt("s1", "pid"));
+    try f.expectAttention("s2", "idle");
+    try std.testing.expectEqual(@as(?i64, 2000), try f.tableInt("s2", "pid"));
+}
+
+test "tick: when one session has two live files, the newer statusUpdatedAt wins" {
+    const f = try Fixture.init();
+    defer f.deinit();
+    try f.prober.setAlive(3001, null);
+    try f.prober.setAlive(3002, null);
+    try f.prober.setAlive(3003, null);
+    try f.writeSessionFile(.{ .pid = 3001, .sessionId = "s1", .statusUpdatedAt = t0 });
+    try f.writeSessionFile(.{ .pid = 3002, .sessionId = "s1", .statusUpdatedAt = t0 + 50 });
+    try f.writeSessionFile(.{ .pid = 3003, .sessionId = "s1", .statusUpdatedAt = t0 + 10 });
+    // statusUpdatedAt のないファイルは最も古いとみなす（名前の順と書く順を変えた 2 組）。
+    for ([_]i64{ 3010, 3011, 3020, 3021 }) |pid| try f.prober.setAlive(pid, null);
+    try f.writeSessionFile(.{ .pid = 3010, .sessionId = "s2" });
+    try f.writeSessionFile(.{ .pid = 3011, .sessionId = "s2", .statusUpdatedAt = t0 });
+    try f.writeSessionFile(.{ .pid = 3021, .sessionId = "s3" });
+    try f.writeSessionFile(.{ .pid = 3020, .sessionId = "s3", .statusUpdatedAt = t0 });
+    try f.tick(t0 + 100);
+
+    try std.testing.expectEqual(@as(?i64, 3002), try f.tableInt("s1", "pid"));
+    try std.testing.expectEqual(@as(?i64, 3011), try f.tableInt("s2", "pid"));
+    try std.testing.expectEqual(@as(?i64, 3020), try f.tableInt("s3", "pid"));
+}
+
+test "tick: without hooks, a file that names a new session ends the old row of that pid" {
+    const f = try Fixture.init();
+    defer f.deinit();
+    try f.prober.setAlive(100, "start-A");
+    try f.writeSessionFile(.{ .pid = 100, .sessionId = "old", .procStart = "start-A" });
+    try f.tick(t0);
+    try f.expectAttention("old", "idle");
+
+    // /clear：同じプロセスのファイルが、新しい session_id に書き換わる。
+    try f.writeSessionFile(.{ .pid = 100, .sessionId = "new", .procStart = "start-A" });
+    try f.tick(t0 + 1_000);
+
+    try std.testing.expectEqual(@as(i64, 2), try f.sessionCount());
+    try f.expectAttention("old", "ended");
+    try std.testing.expectEqual(@as(?i64, t0 + 1_000), try f.tableInt("old", "ended_at"));
+    try f.expectAttention("new", "idle");
+}
+
+test "tick: a dropped SessionEnd does not leave a ghost row after /clear" {
+    const f = try Fixture.init();
+    defer f.deinit();
+    try f.prober.setAlive(100, null);
+    try f.writeSessionFile(.{ .pid = 100, .sessionId = "old" });
+    try f.insert(sessionStart(t0, "old", "startup"));
+    try f.insert(event(t0 + 10, "old", "UserPromptSubmit"));
+    try f.tick(t0 + 50);
+    try f.expectAttention("old", "working");
+
+    // old の SessionEnd が届かなかった（Hook が DB を待ちきれずに捨てた）。
+    try f.insert(sessionStart(t0 + 110, "new", "clear"));
+    try f.writeSessionFile(.{ .pid = 100, .sessionId = "new" });
+    try f.tick(t0 + 200);
+
+    try f.expectAttention("old", "ended");
+    try f.expectAttention("new", "idle");
+}
+
+test "tick: a row of the same pid but another process start is left to the liveness check" {
+    const f = try Fixture.init();
+    defer f.deinit();
+    // procStart が違えば別のプロセス。持ち主の規則では終わらせず、生存確認に任せる。
+    try f.prober.setAlive(100, null);
+    try f.writeSessionFile(.{ .pid = 100, .sessionId = "a", .procStart = "start-A" });
+    try f.tick(t0);
+    try f.writeSessionFile(.{ .pid = 100, .sessionId = "b", .procStart = "start-B" });
+    try f.tick(t0 + 1_000);
+
+    try f.expectAttention("a", "idle");
+    try f.expectAttention("b", "idle");
 }
 
 // ---------------------------------------------------------------------------
@@ -745,6 +890,22 @@ test "tick: a missing sessions_dir is fine" {
     try f.expectAttention("s1", "working");
 }
 
+test "tick: an unreadable sessions_dir counts as no files and events are still applied" {
+    const f = try Fixture.init();
+    defer f.deinit();
+    // sessions_dir がディレクトリでない（読めない）。spec §13：セッションファイルが壊れても Hook だけで動く。
+    try f.tmp.dir.writeFile(io, .{ .sub_path = "not-a-dir", .data = "x" });
+    f.sessions_dir = try f.path("not-a-dir");
+    try f.insert(event(t0, "s1", "UserPromptSubmit"));
+    try f.tick(t0 + 100);
+    try f.expectAttention("s1", "working");
+
+    try f.insert(event(t0 + 200, "s1", "PermissionRequest"));
+    try f.tick(t0 + 300);
+    try f.expectAttention("s1", "needs_permission");
+    try std.testing.expectEqual(@as(?i64, 2), try f.int("SELECT last_processed_seq FROM monitor_state"));
+}
+
 test "tick: a failing tick writes nothing" {
     const f = try Fixture.init();
     defer f.deinit();
@@ -752,11 +913,14 @@ test "tick: a failing tick writes nothing" {
     try f.tick(t0 + 100);
     const processed = try f.int("SELECT last_processed_seq FROM monitor_state");
 
-    // sessions_dir をディレクトリでないファイルにして、イベントを適用した後の段階で失敗させる。
-    try f.tmp.dir.writeFile(io, .{ .sub_path = "not-a-dir", .data = "x" });
-    f.sessions_dir = try f.path("not-a-dir");
-    try f.insert(event(t0 + 200, "s2", "Stop"));
-    try f.insert(event(t0 + 210, "s1", "Stop"));
+    // s2 の行を書こうとすると失敗するようにして、s1 を書いた後の段階で失敗させる。
+    {
+        var r = try f.raw();
+        defer r.close();
+        try r.exec("CREATE TRIGGER fail_s2 BEFORE INSERT ON sessions WHEN NEW.session_id = 's2' BEGIN SELECT RAISE(ABORT, 'test'); END");
+    }
+    try f.insert(event(t0 + 200, "s1", "Stop"));
+    try f.insert(event(t0 + 210, "s2", "Stop"));
     if (f.tick(t0 + 300)) |_| return error.TestExpectedError else |_| {}
 
     try std.testing.expectEqual(processed, try f.int("SELECT last_processed_seq FROM monitor_state"));

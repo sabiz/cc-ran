@@ -29,10 +29,16 @@
 //!   ただし ended の行で、ファイルの pid と proc_start が記録と同じなら、ended のまま。
 //! - まだ行のない session_id のファイルは、そのプロセスが死んでいれば（下の生存確認で ended になる条件なら）行を作らない。
 //!   猶予切れで消した行が、残ったファイルから生き返らないようにするため。
-//! - 同じ session_id のファイルが複数あるときの扱いは決めない（テストしない）。
+//! - 同じ session_id のファイルが複数あるときは 1 つだけを使う：プロセスが生きているほう、どちらも同じなら
+//!   statusUpdatedAt が新しいほう（null は最も古い）、それも同じなら先に読んだほう。
+//! - SessionStart（compact 以外）を適用したら、pid と proc_start を null に戻す。同じ tick のファイルの統合で付け直す。
+//!   `--resume` の Hook が新しいファイルより先に届いたとき、終わった古い pid で ended に戻さないため。
 //! - 生存確認：ended でなく pid が記録されている行で、prober.isAlive が false、または
 //!   記録の proc_start と prober.processStart がどちらも null でなく、異なれば、ended にする
 //!   （attention_since = now、ended_at = now、attention_agent_id = null）。
+//! - pid の持ち主：この tick のファイルが pid P を別の session_id のものとしていれば、P を記録している（proc_start も同じ）
+//!   ended でない行を、同じく ended にする。ファイル名が `<pid>.json` なので、1 つのプロセスのセッションは 1 つ。
+//!   `/clear` の後や、SessionEnd が届かなかったときに、古い行が残らないようにするため。
 //! - reconcile：すべての行で、そのセッションのファイルがあれば reducer.reconcile(state, status, status_updated_at, now)。
 //! - コンテキスト：transcript_path のある行で transcript.readUsage を呼ぶ。読めたら model = usage.model。
 //!   used（読めなければ null）と model で context.resolveWindow、context.level を計算する。
@@ -41,7 +47,7 @@
 //! - 削除：ended で now - ended_at >= config.ended_grace_ms の行。pid が null で now - last_activity_at >= hook_only_ttl_ms の行。
 //! - markProcessed(最後に適用した seq, 適用したイベントの received_at の最大)。イベントがなければ (前の値, null)。
 //! - pruneEvents(処理済みの seq, now - event_retention_ms)。
-//! - sessions_dir がなければ、ファイルは 0 件として続ける。それ以外の読み取りエラーは tick のエラーにする。
+//! - sessions_dir がない、または読めなければ（OutOfMemory 以外のエラー）、ファイルは 0 件として続ける（spec §13）。
 
 const std = @import("std");
 const model = @import("../model.zig");
@@ -126,8 +132,22 @@ pub fn tick(ctx: *Context, now: i64) !void {
         if (events.len < event_batch_size) break;
     }
 
-    // 3. セッションファイルを統合する。
-    for (try session_file.scanDir(ctx.io, arena, ctx.sessions_dir)) |file| {
+    // 3. セッションファイルを統合する。読めなければ 0 件（Hook だけで続ける）。
+    const files = session_file.scanDir(ctx.io, arena, ctx.sessions_dir) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        else => &.{},
+    };
+    // session_id ごとに 1 つを選ぶ。
+    var chosen: std.StringArrayHashMapUnmanaged(SessionFile) = .empty;
+    for (files) |file| {
+        const gop = try chosen.getOrPut(arena, file.session_id);
+        if (!gop.found_existing or isBetterFile(ctx, file, gop.value_ptr.*)) gop.value_ptr.* = file;
+    }
+    // pid → その pid のファイルが示すセッション。
+    var owners: std.AutoArrayHashMapUnmanaged(i64, SessionFile) = .empty;
+    for (files) |file| try owners.put(arena, file.pid, file);
+
+    for (chosen.values()) |file| {
         if (entries.getPtr(file.session_id)) |entry| {
             mergeFile(entry, file, now);
             continue;
@@ -147,7 +167,7 @@ pub fn tick(ctx: *Context, now: i64) !void {
 
         if (row.attention != .ended) {
             if (row.pid) |pid| {
-                if (isDead(ctx, pid, row.proc_start)) {
+                if (isDead(ctx, pid, row.proc_start) or ownedByOther(&owners, row, pid)) {
                     setState(row, .{ .attention = .ended, .since = now }, now);
                 }
             }
@@ -231,6 +251,11 @@ fn applyEvent(row: *SessionRow, seq: i64, ev: model.EventRow) void {
     if (ev.model) |model_id| row.model = model_id;
     if (ev.disable_1m orelse false) row.disable_1m = true;
     setState(row, reducer.apply(stateOf(row), ev), ev.received_at);
+    // 新しく始まった（compact 以外の）セッションのプロセスは、この後のファイルの統合で決める。
+    if (std.mem.eql(u8, ev.event, "SessionStart") and !std.mem.eql(u8, ev.session_start_source orelse "", "compact")) {
+        row.pid = null;
+        row.proc_start = null;
+    }
     row.last_event_seq = seq;
     row.last_activity_at = @max(row.last_activity_at, ev.received_at);
 }
@@ -260,6 +285,23 @@ fn optionalEql(a: ?[]const u8, b: ?[]const u8) bool {
     const a_value = a orelse return b == null;
     const b_value = b orelse return false;
     return std.mem.eql(u8, a_value, b_value);
+}
+
+/// 同じ session_id の 2 つのファイルで、candidate を current より優先するなら true。
+/// プロセスが生きているほう、次に statusUpdatedAt が新しいほう（null は最も古い）。同じなら current のまま。
+fn isBetterFile(ctx: *Context, candidate: SessionFile, current: SessionFile) bool {
+    const candidate_alive = !isDead(ctx, candidate.pid, candidate.proc_start);
+    const current_alive = !isDead(ctx, current.pid, current.proc_start);
+    if (candidate_alive != current_alive) return candidate_alive;
+    const candidate_at = candidate.status_updated_at orelse return false;
+    const current_at = current.status_updated_at orelse return true;
+    return candidate_at > current_at;
+}
+
+/// この tick のファイルが、row の pid（proc_start も同じ）を別のセッションのものとしていれば true。
+fn ownedByOther(owners: *const std.AutoArrayHashMapUnmanaged(i64, SessionFile), row: *const SessionRow, pid: i64) bool {
+    const owner = owners.get(pid) orelse return false;
+    return !std.mem.eql(u8, owner.session_id, row.session_id) and optionalEql(owner.proc_start, row.proc_start);
 }
 
 /// pid が死んでいるか、記録の proc_start と OS の値がどちらもあって異なれば true。

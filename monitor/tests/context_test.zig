@@ -113,6 +113,19 @@ test "ModelTable.lookup: finds every model in models.json" {
     }
 }
 
+test "ModelTable.lookup: knows the current models (models overview, 2026-12-27)" {
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    const table = try context.ModelTable.parse(arena_state.allocator(), cc_ran.models_json);
+    // Claude Code はこの 3 つを 1M のウィンドウで動かす（code.claude.com model-config の Extended context）。
+    for ([_][]const u8{ "claude-opus-5-6", "claude-sonnet-5-6", "claude-fable-5-2" }) |id| {
+        std.testing.expectEqual(@as(?u64, 1_000_000), table.lookup(id)) catch |err| {
+            std.debug.print("models.json に {s} がありません\n", .{id});
+            return err;
+        };
+    }
+}
+
 test "ModelTable.lookup: does not match by prefix" {
     var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena_state.deinit();

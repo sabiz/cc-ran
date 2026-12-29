@@ -67,11 +67,34 @@ cc-ran status   # セッションの一覧
 
 Claude Code のセッションを 1 つ動かした後に `cc-ran doctor` を実行して、`Hook の受信: あり` と `daemon: 動作中` になっていれば導入できています。
 
+### daemon を止める
+
+Hook を受け取ると、裏で `cc-ran daemon` が起動し、動き続けます（止めても、次の Hook でまた起動します）。Windows では、動いている間は `cc-ran.exe` の上書きも、データのディレクトリの削除も「使用中」で失敗します。更新や解除の前に、次で止めます。
+
+```powershell
+# Windows（PowerShell）
+Stop-Process -Name cc-ran -ErrorAction SilentlyContinue
+```
+
+```sh
+# macOS
+pkill -f "cc-ran daemon"
+```
+
+止めた後に `cc-ran doctor` を実行して、`daemon: 停止中` になっていることを確かめます（止めてから 10 秒ほどで、停止中と表示されます）。
+
+### 更新
+
+1. Claude Code のセッションが作業していないとき（作業中だと、Hook がすぐに daemon を起動し直します）に、上の手順で daemon を止めます。
+2. インストールの手順 1 と同じように、新しい zip を展開して上書きします。Windows で「使用中」と出たら、もう一度 daemon を止めてから展開します。
+3. 次の Hook で、新しい `cc-ran` の daemon が起動します。
+
 ### 解除
 
-1. Claude Code の `/plugin` から、cc-ran を無効化するかアンインストールします。
-2. `cc-ran` の実行ファイルを消し、追加した PATH を戻します。
-3. データも消したい場合は、次のディレクトリを削除します。
+1. Claude Code の `/plugin` から、cc-ran を無効化するかアンインストールします（これで Hook が daemon を起動し直さなくなります）。
+2. 上の手順で daemon を止めます。
+3. `cc-ran` の実行ファイルを消し、追加した PATH を戻します。
+4. データも消したい場合は、次のディレクトリを削除します。
    - Windows：`%LOCALAPPDATA%\cc-ran\`（`bin\` もこの中にあります）
    - macOS：`~/Library/Application Support/cc-ran/`
 
