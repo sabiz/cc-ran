@@ -18,7 +18,7 @@ plan 01 の reducer に影響する点です。
 
 ## セッションファイルのキー（2026-11-06 の観測）
 
-`asksForConvertedSkills`、`cwd`、`entrypoint`、`kind`、`messagingSocketPath`、`name`、`nameSince`、`nameSource`、`peerFeatures`、`peerProtocol`、`pid`、`pidDomain`、`procStart`（文字列）、`sessionId`、`startedAt`、`status`、`statusUpdatedAt`、`updatedAt`、`version`
+`asksForConvertedSkills`、`cwd`、`entrypoint`、`kind`、`messagingSocketPath`、`name`、`nameSince`、`nameSource`、`peerFeatures`、`peerProtocol`、`pid`、`pidDomain`、`procStart`（文字列）、`sessionId`、`startedAt`、`status`、`statusUpdatedAt`、`updatedAt`、`version`（2026-12-29 の観測で `promptedAt` が増え、`status` には `waiting` もあった）
 
 ## §12-2 Zig 0.17 + SQLite + クロスコンパイル（確認済み）
 
@@ -103,3 +103,39 @@ plan 01 への注意：
 - Mac での確認（Task 10 Step 5、`procStart` の形式を含む）。
 
 **気づいたこと：** `cc-ran doctor` の最後の Hook の時刻は UTC で出るので、日本時間と 9 時間ずれて見える（直すかどうかは未定）。
+
+## plan 01 の E2E（2026-12-29、Windows、手順 1〜10）
+
+`e2e/monitor-windows.ps1` で確かめた結果です。Claude Code は、このスクリプトがセッションだけに効く設定（`--permission-mode default` と、`Write` と `Edit` を毎回聞く `--settings`）で起動しました。ユーザーの設定ファイルは変えていません。原因を調べるため、テスト用のフォルダのセッションについて、`cc-ran.db` の events（種類、時刻、`agent_id`、`notification_type` だけ）を読み取り専用で読みました。
+
+| 手順 | 結果 | 使った cc-ran |
+|---|---|---|
+| 1 doctor と status の日本語 | OK | `bf5144a` |
+| 2 承認のダイアログで `needs_permission` | OK | `bf5144a` |
+| 3 許可して `working` → `done`、拒否して解除 | OK（拒否は修正後） | 許可は `bf5144a`、拒否は `ad3da7b` |
+| 4 応答の後に `done`、次の入力で `working` | OK | `bf5144a` |
+| 5 Esc の中断から `idle` | OK（3.1 秒） | `ad3da7b` |
+| 6 Esc で閉じたダイアログ | OK（修正後、数秒で `idle`） | `ad3da7b` |
+| 7 `/clear` と `/resume` で行が重複しない | OK | `bf5144a` |
+| 8 `/exit` で `ended`、ウィンドウを閉じても daemon が残る、約 5 分で削除 | OK（4.9 分） | `bf5144a` |
+| 9 daemon を止めても、次の Hook で起動し直す | OK | `bf5144a` |
+| 10 並列のサブエージェントの承認待ちが、答え終わるまで消えない | OK（修正後） | `ad3da7b` |
+
+**Claude Code の動きで分かったこと：**
+
+- セッションファイルの `status` は、作業中は `busy`、**どれかのダイアログが出ている間は `waiting`**、それ以外は `idle`。`waiting` は、親のエージェントがターンを終えた後も、サブエージェントのダイアログが残っている間は続く。2 つ目のダイアログが出ても `statusUpdatedAt` は変わらない（最初のダイアログの時刻のまま）。
+- 承認を拒否したとき（「No」）と、ダイアログを Esc で閉じたときは、**Hook が 1 つも来ない**（`PermissionRequest` の後に何もない）。
+- 親のエージェントは、バックグラウンドのサブエージェントを起動した直後に `Stop` する。その `Stop` が、サブエージェントの `PermissionRequest` より数十ミリ秒先に届くこともある。
+- サブエージェントが終わると、`SubagentStop` の約 0.1 秒後に Claude Code が自動で短いターン（`UserPromptSubmit` → `Stop`）を始める。
+- `Stop` の後には毎回、`SubagentStart` のない `SubagentStop` が届く（内部のエージェント。spec §3.2 の既知の動き）。
+- `Notification(permission_prompt)` は、ダイアログが出てから約 6 秒後に届く。
+- セッションファイルに `promptedAt`（数値）が増えていた。cc-ran は知らない項目を無視するので影響はない。
+
+**cc-ran の修正（`ad3da7b`、spec §3.2 を変更）：** `waiting` を読み、閉じたダイアログを `idle` に、残っているダイアログを `needs_permission` に補正する。サブエージェントの承認待ちは、親の `Stop` と入力では解除しない。
+
+**E2E スクリプトの誤りで、間違って見えていたこと：**
+
+- 手順 5 が 14〜15 秒かかるように見えていた：スクリプトが、あいさつのターン（と前の手順のターン）の `working` を手順 5 のものと取り違えていた。実際は約 3 秒で、規則どおり。
+- 手順 10 の判定：最後の記録だけを「回答の後」として除いていたため、正しい動きを NG にしたり、手順 6 の残りで見かけだけ OK にしたりしていた。「ファイルが `waiting` の間は `needs_permission`」で判定するように直した。
+
+**まだのこと：** `/plugin marketplace add sabiz/cc-ran`（GitHub の経路）と Release の zip からの導入、Mac での確認（Task 10 Step 5、`procStart` の形式を含む）。`cc-ran doctor` の時刻が UTC で出る件も未定のまま。
