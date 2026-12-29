@@ -148,6 +148,12 @@ public sealed class TrayControllerTests
         h.Vm.Apply(Ok(daemonAlive: true, Row("b", Attention.Done)));
 
         Assert.Same(before, h.Controller.Icon.Icon);
+
+        // 監視停止中になるとツールチップは変わるが、件数と状態が同じなのでアイコンは描き直さない。
+        h.Vm.Apply(Ok(daemonAlive: false, Row("b", Attention.Done)));
+
+        Assert.EndsWith("監視停止中", h.Controller.ToolTip);
+        Assert.Same(before, h.Controller.Icon.Icon);
     }
 
     [AvaloniaFact]
