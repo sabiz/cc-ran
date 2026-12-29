@@ -9,8 +9,11 @@ namespace CcRan.Ui.Core.Tests;
 /// </summary>
 internal sealed class TestDb : IDisposable
 {
-    private TestDb(string directory)
+    private readonly string _root;
+
+    private TestDb(string root, string directory)
     {
+        _root = root;
         Directory = directory;
         Path = System.IO.Path.Combine(directory, "cc-ran.db");
     }
@@ -22,11 +25,15 @@ internal sealed class TestDb : IDisposable
     public string Path { get; }
 
     /// <summary>seed の名前（拡張子なし）を順に流した DB を作る。</summary>
-    public static TestDb Create(params string[] seeds)
+    public static TestDb Create(params string[] seeds) => CreateIn(null, seeds);
+
+    /// <summary>一時ディレクトリの下の subDirectory（null なら一時ディレクトリそのもの）に DB を作る。</summary>
+    public static TestDb CreateIn(string? subDirectory, params string[] seeds)
     {
-        var directory = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "cc-ran-ui-tests", Guid.NewGuid().ToString("N"));
+        var root = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "cc-ran-ui-tests", Guid.NewGuid().ToString("N"));
+        var directory = subDirectory is null ? root : System.IO.Path.Combine(root, subDirectory);
         System.IO.Directory.CreateDirectory(directory);
-        var db = new TestDb(directory);
+        var db = new TestDb(root, directory);
         db.Exec("PRAGMA journal_mode=WAL");
         db.Exec(File.ReadAllText(ContractPaths.InitSql));
         foreach (var seed in seeds)
@@ -93,7 +100,7 @@ internal sealed class TestDb : IDisposable
     {
         try
         {
-            System.IO.Directory.Delete(Directory, recursive: true);
+            System.IO.Directory.Delete(_root, recursive: true);
         }
         catch (IOException)
         {
