@@ -124,6 +124,8 @@ public sealed class SessionListViewModelTests
     [InlineData(60_000, "1分")]
     [InlineData(3 * 60_000 + 59_000, "3分")]
     [InlineData(59 * 60_000 + 59_999, "59分")]
+    [InlineData(3_600_000, "1時間")]
+    [InlineData(90 * 60_000, "1時間")]
     [InlineData(2 * 3_600_000, "2時間")]
     [InlineData(23 * 3_600_000 + 3_599_999, "23時間")]
     [InlineData(24 * 3_600_000, "1日")]
@@ -212,7 +214,8 @@ public sealed class SessionListViewModelTests
     public void Contract_mismatch_shows_only_that_banner_and_no_rows()
     {
         var vm = Vm(OneOfEach());
-        vm.Apply(new Snapshot(SnapshotKind.ContractMismatch, new MonitorStatus("2.0", false, null, false), []));
+        // 行が付いてきても出さない（読み取りの側で落とすが、ここでも守る）。
+        vm.Apply(new Snapshot(SnapshotKind.ContractMismatch, new MonitorStatus("2.0", false, null, false), [Row("v2", Attention.Done)]));
 
         Assert.Equal([BannerKind.ContractMismatch], vm.Banners);
         Assert.Empty(vm.Sessions);
@@ -268,7 +271,7 @@ public sealed class SessionListViewModelTests
     [Fact]
     public void Apply_notifies_property_changes()
     {
-        var vm = Vm(Ok());
+        var vm = Vm(new Snapshot(SnapshotKind.Ok, Healthy with { DaemonAlive = false }, []));
         var changed = new List<string?>();
         ((INotifyPropertyChanged)vm).PropertyChanged += (_, e) => changed.Add(e.PropertyName);
 

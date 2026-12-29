@@ -5,6 +5,8 @@ namespace CcRan.Ui.Core;
 /// <summary>一覧の 1 行（spec §7.1）。判定はせず、<see cref="SessionRow"/> の値を表示用にするだけ。</summary>
 public partial class SessionItemViewModel(SessionRow row, TimeProvider time) : ObservableObject
 {
+    private string _elapsedText = FormatElapsed(time.GetUtcNow().ToUnixTimeMilliseconds() - row.AttentionSince);
+
     /// <summary>元の行。</summary>
     public SessionRow Row { get; } = row;
 
@@ -17,31 +19,56 @@ public partial class SessionItemViewModel(SessionRow row, TimeProvider time) : O
     public Attention Attention => Row.Attention;
 
     /// <summary>承認待ち / 入力待ち / エラー / 完了 / 作業中 / 待機中 / 終了（知らない値は「不明」）。</summary>
-    public string AttentionLabel => throw new NotImplementedException();
+    public string AttentionLabel => Row.Attention switch
+    {
+        Attention.NeedsPermission => "承認待ち",
+        Attention.NeedsInput => "入力待ち",
+        Attention.Error => "エラー",
+        Attention.Done => "完了",
+        Attention.Working => "作業中",
+        Attention.Idle => "待機中",
+        Attention.Ended => "終了",
+        _ => "不明",
+    };
 
     /// <summary>
     /// 今の状態になってからの経過時間。60 秒未満は「12秒」、60 分未満は「3分」、24 時間未満は「2時間」、それ以上は「1日」（切り捨て）。
     /// <c>attention_since</c> が未来なら「0秒」。<see cref="Refresh"/> で更新する。
     /// </summary>
-    public string ElapsedText => throw new NotImplementedException();
+    public string ElapsedText => _elapsedText;
 
     /// <summary>コンテキストの使用率（%、小数 1 桁に丸める。例 73.4）。ratio が null なら null。100 を超えてもそのまま。</summary>
-    public double? ContextPercent => throw new NotImplementedException();
+    public double? ContextPercent => Row.ContextRatio is { } ratio ? Math.Round(ratio * 100, 1, MidpointRounding.AwayFromZero) : null;
 
     public ContextLevel ContextLevel => Row.ContextLevel;
 
     /// <summary><see cref="WindowSource.Fallback"/> のとき「推定」を出す。</summary>
-    public bool IsEstimated => throw new NotImplementedException();
+    public bool IsEstimated => Row.WindowSource == WindowSource.Fallback;
 
     public string? Model => Row.Model;
 
     /// <summary>対話 / バックグラウンド / 不明。</summary>
-    public string KindLabel => throw new NotImplementedException();
+    public string KindLabel => Row.Kind switch
+    {
+        SessionKind.Interactive => "対話",
+        SessionKind.Bg => "バックグラウンド",
+        _ => "不明",
+    };
 
     /// <summary>経過時間を今の時刻で計算し直し、変わっていれば通知する。</summary>
-    public void Refresh()
+    public void Refresh() =>
+        SetProperty(ref _elapsedText, FormatElapsed(time.GetUtcNow().ToUnixTimeMilliseconds() - Row.AttentionSince), nameof(ElapsedText));
+
+    private static string FormatElapsed(long elapsedMs)
     {
-        _ = time;
-        throw new NotImplementedException();
+        // 時計が戻って attention_since が未来になっても、負の時間は出さない。
+        var seconds = Math.Max(elapsedMs, 0) / 1000;
+        return seconds switch
+        {
+            < 60 => $"{seconds}秒",
+            < 3_600 => $"{seconds / 60}分",
+            < 86_400 => $"{seconds / 3_600}時間",
+            _ => $"{seconds / 86_400}日",
+        };
     }
 }

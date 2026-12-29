@@ -21,27 +21,99 @@ public partial class SessionListViewModel(TimeProvider time) : ObservableObject
     /// <summary>DB を読めなかったときの <see cref="LastError"/>。</summary>
     public const string ReadErrorMessage = "DB を読めません。次の読み取りでまた試します。";
 
+    private int _badgeCount;
+    private Attention? _topAttention;
+    private IReadOnlyList<BannerKind> _banners = [];
+    private bool _isEmpty;
+    private string? _lastError;
+
     public ObservableCollection<SessionItemViewModel> Sessions { get; } = [];
 
-    public int BadgeCount => throw new NotImplementedException();
+    public int BadgeCount => _badgeCount;
 
     /// <summary>件数に含まれる状態のうち最も重いもの。なければ null。</summary>
-    public Attention? TopAttention => throw new NotImplementedException();
+    public Attention? TopAttention => _topAttention;
 
-    public IReadOnlyList<BannerKind> Banners => throw new NotImplementedException();
+    public IReadOnlyList<BannerKind> Banners => _banners;
 
     /// <summary>読めて、契約も一致し、セッションが 0 件のとき（「起動中のセッションはありません」）。</summary>
-    public bool IsEmpty => throw new NotImplementedException();
+    public bool IsEmpty => _isEmpty;
 
     /// <summary>利用者に見せるエラー。なければ null。</summary>
-    public string? LastError => throw new NotImplementedException();
+    public string? LastError => _lastError;
 
     public void Apply(Snapshot snapshot)
     {
-        _ = (time, snapshot);
-        throw new NotImplementedException();
+        if (snapshot.Kind == SnapshotKind.Unavailable)
+        {
+            // 一時的に読めないだけかもしれないので、前の表示を残す。
+            SetProperty(ref _lastError, ReadErrorMessage, nameof(LastError));
+            return;
+        }
+
+        SetProperty(ref _lastError, null, nameof(LastError));
+
+        var rows = snapshot.Kind == SnapshotKind.Ok ? snapshot.Sessions : [];
+        Sessions.Clear();
+        foreach (var row in rows)
+        {
+            Sessions.Add(new SessionItemViewModel(row, time));
+        }
+
+        var counted = rows.Where(row => IsCounted(row.Attention)).ToList();
+        SetProperty(ref _badgeCount, counted.Count, nameof(BadgeCount));
+        SetProperty(ref _topAttention, counted.Count == 0 ? null : counted.Min(row => row.Attention), nameof(TopAttention));
+        SetBanners(BannersFor(snapshot));
+        SetProperty(ref _isEmpty, snapshot.Kind == SnapshotKind.Ok && rows.Count == 0, nameof(IsEmpty));
     }
 
     /// <summary>各行の経過時間の表示を更新する。</summary>
-    public void Tick() => throw new NotImplementedException();
+    public void Tick()
+    {
+        foreach (var item in Sessions)
+        {
+            item.Refresh();
+        }
+    }
+
+    /// <summary>トレイの件数に含める状態（spec §7.1）。</summary>
+    private static bool IsCounted(Attention attention) =>
+        attention is Attention.NeedsPermission or Attention.NeedsInput or Attention.Error or Attention.Done;
+
+    private static List<BannerKind> BannersFor(Snapshot snapshot)
+    {
+        switch (snapshot.Kind)
+        {
+            case SnapshotKind.ContractMismatch:
+                return [BannerKind.ContractMismatch];
+            case SnapshotKind.DatabaseMissing:
+                // DB がないのは、まだ Hook を一度も受け取っていないということ。
+                return [BannerKind.MonitorStopped, BannerKind.PluginMissing];
+        }
+
+        var banners = new List<BannerKind>();
+        if (snapshot.Monitor is { } monitor)
+        {
+            if (!monitor.DaemonAlive)
+            {
+                banners.Add(BannerKind.MonitorStopped);
+            }
+
+            if (!monitor.HooksSeen)
+            {
+                banners.Add(BannerKind.PluginMissing);
+            }
+        }
+
+        return banners;
+    }
+
+    private void SetBanners(List<BannerKind> banners)
+    {
+        if (!_banners.SequenceEqual(banners))
+        {
+            _banners = banners;
+            OnPropertyChanged(nameof(Banners));
+        }
+    }
 }
