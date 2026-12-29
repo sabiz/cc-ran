@@ -30,6 +30,8 @@ public partial class SessionListViewModel(TimeProvider time, DaemonLauncher? lau
     private IReadOnlyList<BannerKind> _banners = [];
     private bool _isEmpty;
     private string? _lastError;
+    private string? _readError;
+    private string? _launchError;
 
     public ObservableCollection<SessionItemViewModel> Sessions { get; } = [];
 
@@ -51,11 +53,19 @@ public partial class SessionListViewModel(TimeProvider time, DaemonLauncher? lau
         if (snapshot.Kind == SnapshotKind.Unavailable)
         {
             // 一時的に読めないだけかもしれないので、前の表示を残す。
-            SetProperty(ref _lastError, ReadErrorMessage, nameof(LastError));
+            _readError = ReadErrorMessage;
+            UpdateLastError();
             return;
         }
 
-        SetProperty(ref _lastError, null, nameof(LastError));
+        _readError = null;
+        if (snapshot.Monitor is { DaemonAlive: true })
+        {
+            // 起動に失敗した後でも、daemon が動いていれば（Hook が起動した場合など）もう案内はいらない。
+            _launchError = null;
+        }
+
+        UpdateLastError();
 
         var rows = snapshot.Kind == SnapshotKind.Ok ? snapshot.Sessions : [];
         Sessions.Clear();
@@ -83,7 +93,19 @@ public partial class SessionListViewModel(TimeProvider time, DaemonLauncher? lau
         }
     }
 
-    private void StartDaemon() => throw new NotImplementedException();
+    private void StartDaemon()
+    {
+        if (launcher is null)
+        {
+            return;
+        }
+
+        _launchError = launcher.TryStart(out var error) ? null : error;
+        UpdateLastError();
+    }
+
+    /// <summary>読み取りのエラーを優先して出す。</summary>
+    private void UpdateLastError() => SetProperty(ref _lastError, _readError ?? _launchError, nameof(LastError));
 
     /// <summary>トレイの件数に含める状態（spec §7.1）。</summary>
     private static bool IsCounted(Attention attention) =>

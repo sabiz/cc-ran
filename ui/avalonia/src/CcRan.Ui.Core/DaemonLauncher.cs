@@ -15,8 +15,32 @@ public interface IProcessStarter
 /// </summary>
 public sealed class ProcessStarter : IProcessStarter
 {
-    public bool TryStart(string fileName, string arguments, string workingDirectory, out string? error) =>
-        throw new NotImplementedException();
+    public bool TryStart(string fileName, string arguments, string workingDirectory, out string? error)
+    {
+        try
+        {
+            using var process = Process.Start(new ProcessStartInfo(fileName, arguments)
+            {
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                WorkingDirectory = workingDirectory,
+            });
+            if (process is null)
+            {
+                error = $"{fileName} を起動できませんでした。";
+                return false;
+            }
+
+            error = null;
+            return true;
+        }
+        catch (Exception ex)
+        {
+            // 見つからない（Win32Exception）、作業ディレクトリがないなど。
+            error = ex.Message;
+            return false;
+        }
+    }
 }
 
 /// <summary>
@@ -35,9 +59,36 @@ public sealed class DaemonLauncher(IProcessStarter starter, string dataDir)
     /// <summary>コマンドの引数。</summary>
     public const string Arguments = "daemon";
 
+    /// <summary>cc-ran を置く場所（spec §6.1）。</summary>
+    private static string InstallPlace => OperatingSystem.IsWindows() ? @"%LOCALAPPDATA%\cc-ran\bin" : "~/.local/bin";
+
     public bool TryStart(out string? error)
     {
-        _ = (starter, dataDir);
-        throw new NotImplementedException();
+        try
+        {
+            Directory.CreateDirectory(dataDir);
+        }
+        catch (Exception ex)
+        {
+            error = $"データディレクトリ {dataDir} を作れません（{ex.Message}）。";
+            return false;
+        }
+
+        string? reason;
+        try
+        {
+            if (starter.TryStart(FileName, Arguments, dataDir, out reason))
+            {
+                error = null;
+                return true;
+            }
+        }
+        catch (Exception ex)
+        {
+            reason = ex.Message;
+        }
+
+        error = $"cc-ran daemon を起動できません（{reason}）。cc-ran を {InstallPlace} に置いて、PATH に追加してください。";
+        return false;
     }
 }
