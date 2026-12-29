@@ -82,6 +82,9 @@ test "cli hook: bad input exits 0 with empty stdout (guard)" {
     try expectQuietSuccess(try f.runHook(big));
 }
 
+/// DB がロックされているときの hook の上限。
+const locked_hook_limit_ms: i64 = 2_000;
+
 test "cli hook: a bad environment exits 0 with empty stdout (guard)" {
     const f = try Fixture.init(.{});
     defer f.deinit();
@@ -98,17 +101,19 @@ test "cli hook: a bad environment exits 0 with empty stdout (guard)" {
     try expectQuietSuccess(baseline);
     const events_before = f.eventCount();
 
-    // 別の接続が書き込みロックを持ったまま：busy_timeout の後にイベントを捨てて、1 秒以内に終わる。
+    // 別の接続が書き込みロックを持ったまま：busy_timeout（500ms）の後にイベントを捨てて、2 秒以内に終わる。
+    // 見たいのは、止まらずに終わること（daemon の 5 秒の待ちを使ったり、待ち続けたりしない）。
+    // 1 秒では、CI の macOS で待ちの寝過ごしとプロセスの起動の遅さが重なって超えることがあった（1018〜1118ms）。
     var raw = try f.raw();
     defer raw.close();
     try raw.mustExec("BEGIN IMMEDIATE");
     const result = try f.runHook(input);
     raw.mustExec("ROLLBACK") catch {};
     try expectQuietSuccess(result);
-    if (result.elapsed_ms >= 1_000) {
+    if (result.elapsed_ms >= locked_hook_limit_ms) {
         std.debug.print("\nhook with the DB locked took {d} ms (without the lock: {d} ms)\n", .{ result.elapsed_ms, baseline.elapsed_ms });
     }
-    try std.testing.expect(result.elapsed_ms < 1_000);
+    try std.testing.expect(result.elapsed_ms < locked_hook_limit_ms);
     try std.testing.expectEqual(events_before, f.eventCount());
 }
 
