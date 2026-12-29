@@ -8,7 +8,8 @@
   - 手順ごとに「Claude Code で何をするか」を表示し、cc-ran.db の v_sessions（読み取り専用）と
     ~/.claude/sessions/*.json（.json だけ）を 0.5 秒ごとに見て、期待した状態になったかを自動で判定する。
   - 結果は、テスト用のフォルダの results.md に書く。
-  - 前提：cc-ran が PATH にあり、プラグイン cc-ran@cc-ran が有効。Claude Code は通常の許可モード。
+  - 前提：cc-ran が PATH にあり、プラグイン cc-ran@cc-ran が有効。
+    Claude Code は、このスクリプトが --permission-mode default と --settings（ask）で起動する。
   - このスクリプトは cc-ran.db にも ~/.claude にも書き込まない。手順 9 だけ、cc-ran の daemon を止める。
 
 .PARAMETER Only
@@ -18,7 +19,8 @@
   準備の確認（cc-ran、DB、daemon）だけをして終わる。
 #>
 param(
-    [int[]] $Only = @(),
+    # pwsh -File では 5,6,10 が配列にならず 1 つの文字列で届くので、文字列で受けて自分で分ける。
+    [string[]] $Only = @(),
     [switch] $Check
 )
 
@@ -128,10 +130,50 @@ function Get-SessionFiles {
                 Pid       = if ($json.PSObject.Properties['pid']) { $json.pid } else { $null }
                 SessionId = if ($json.PSObject.Properties['sessionId']) { $json.sessionId } else { $null }
                 Status    = if ($json.PSObject.Properties['status']) { $json.status } else { $null }
+                UpdatedAt = if ($json.PSObject.Properties['statusUpdatedAt']) { [int64]$json.statusUpdatedAt } else { $null }
+                # 項目の名前と型だけ（値は見ない）。cc-ran が読める形かどうかを調べるため。
+                Shape     = (@($json.PSObject.Properties | ForEach-Object { $_.Name + ':' + (Get-JsonType $_.Value) }) -join ' ')
             }
         }
     }
     return @($result)
+}
+
+# JSON の値の型を 1 文字で（s 文字列、n 数、b 真偽、o オブジェクト、a 配列、- null）。
+function Get-JsonType([object] $Value) {
+    if ($null -eq $Value) { return '-' }
+    if ($Value -is [string]) { return 's' }
+    if ($Value -is [bool]) { return 'b' }
+    if ($Value -is [array]) { return 'a' }
+    if ($Value -is [System.Management.Automation.PSCustomObject]) { return 'o' }
+    if ($Value -is [ValueType]) { return 'n' }
+    return '?'
+}
+
+function Get-NowMs { return [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() }
+
+# ミリ秒を「秒（小数 1 桁）」の文字列に。値がなければ ?。
+function Format-Seconds([object] $Ms) {
+    if ($null -eq $Ms) { return '?' }
+    return [string][math]::Round([double]$Ms / 1000, 1)
+}
+
+# 2 つの時刻（epoch ミリ秒）の差 Later - Earlier を秒で。どちらかがなければ ?。
+function Format-Diff([object] $Later, [object] $Earlier) {
+    if ($null -eq $Later -or $null -eq $Earlier) { return '?' }
+    return Format-Seconds ([int64]$Later - [int64]$Earlier)
+}
+
+# 終わっていない行ごとに「cc-ran の状態/セッションファイルの status」。ファイルは sessionId で対応させる。
+function Get-PairText {
+    $files = @(Get-SessionFiles)
+    $parts = @(foreach ($row in Get-LiveRows) {
+        $file = $files | Where-Object SessionId -eq $row.SessionId | Select-Object -First 1
+        $status = if ($file) { $file.Status } else { '-' }
+        "$($row.Attention)/$status"
+    })
+    if ($parts.Count -eq 0) { return '(行なし)' }
+    return ($parts -join ',')
 }
 
 # ---------------------------------------------------------------------------
@@ -233,7 +275,15 @@ function Save-Results {
 # ---------------------------------------------------------------------------
 
 function Open-Session {
-    Start-Process -FilePath 'pwsh' -WorkingDirectory $script:TestDir -ArgumentList @('-NoLogo', '-NoExit', '-Command', 'claude') | Out-Null
+    # 承認のダイアログを必ず出すため、このウィンドウだけに効く設定で起動する（ユーザーの設定ファイルは変えない）。
+    # --permission-mode default：既定のモードが acceptEdits や auto でも、通常の許可モードにする。
+    # --settings の ask：ask は allow より先に評価されるので、ユーザー設定で Write が許可されていても聞かれる。
+    $settings = Join-Path $script:TestDir 'e2e-settings.json'
+    if (-not (Test-Path $settings)) {
+        Set-Content -LiteralPath $settings -Encoding utf8 -Value '{ "permissions": { "ask": ["Write", "Edit"] } }'
+    }
+    $command = "claude --permission-mode default --settings '$settings'"
+    Start-Process -FilePath 'pwsh' -WorkingDirectory $script:TestDir -ArgumentList @('-NoLogo', '-NoExit', '-Command', $command) | Out-Null
     Show-Note '新しいウィンドウで Claude Code を起動しました。フォルダの信頼を聞かれたら許可してください。'
 }
 
@@ -247,11 +297,21 @@ function Confirm-Session([int] $Number) {
         Add-Result $Number 'セッションの行が出る' '中止' '180 秒待っても v_sessions に行が出なかった'
         return $false
     }
+    # 行は SessionStart で出るので、あいさつのターンが終わるまで待つ（そのターンを次の手順の状態と取り違えないため）。
+    $ms = Wait-Until { Test-Attention @('done') } 180 '「こんにちは」への応答が終わる'
+    if ($null -eq $ms) {
+        Add-Result $Number 'あいさつの応答が終わる' '中止' '180 秒待っても done にならなかった'
+        return $false
+    }
     return $true
 }
 
-function Test-Attention([string[]] $Wanted) {
-    foreach ($row in Get-LiveRows) { if ($Wanted -contains $row.Attention) { return $true } }
+# 書き込みを頼むファイルの名前。やり直しても既存のファイルに当たらないよう、毎回新しい名前にする。
+function New-FileName { return 'e2e-' + (Get-Date -Format 'HHmmss') + '.txt' }
+
+# After（epoch ミリ秒）を渡すと、その時刻以後に始まった状態だけを数える（前の手順やあいさつの状態を拾わないため）。
+function Test-Attention([string[]] $Wanted, [int64] $After = 0) {
+    foreach ($row in Get-LiveRows) { if ($Wanted -contains $row.Attention -and $row.Since -ge $After) { return $true } }
     return $false
 }
 
@@ -270,8 +330,9 @@ function Step1 {
 function Step2 {
     Show-Step 2 '承認のダイアログ → needs_permission'
     if (-not (Confirm-Session 2)) { return }
-    Show-Action '「hello.txt というファイルを作って。中身は hello」と入力してください。ダイアログが出ても、まだ答えないでください。'
-    $ms = Wait-Until { Test-Attention @('needs_permission') } 180 'needs_permission になる'
+    $start = Get-NowMs
+    Show-Action "「$(New-FileName) というファイルを作って。中身は hello」と入力してください。ダイアログが出ても、まだ答えないでください。"
+    $ms = Wait-Until { Test-Attention @('needs_permission') $start } 180 'needs_permission になる'
     if ($null -eq $ms) { Add-Result 2 'ダイアログで needs_permission になる' 'NG' '180 秒以内に needs_permission にならなかった'; return }
     Add-Result 2 'ダイアログで needs_permission になる' 'OK' "入力の案内から $([math]::Round($ms / 1000, 1)) 秒"
     Show-Note 'ダイアログが出ている間のセッションファイルの status を 4 秒記録します。まだ答えないでください。'
@@ -291,8 +352,9 @@ function Step2 {
 function Step3 {
     Show-Step 3 '承認を拒否する'
     if (-not (Confirm-Session 3)) { return }
-    Show-Action '「hello2.txt というファイルを作って」と入力してください。ダイアログが出たら「No」を選んでください。'
-    $ms = Wait-Until { Test-Attention @('needs_permission') } 180 'needs_permission になる'
+    $start = Get-NowMs
+    Show-Action "「$(New-FileName) というファイルを作って」と入力してください。ダイアログが出たら「No」を選んでください。"
+    $ms = Wait-Until { Test-Attention @('needs_permission') $start } 180 'needs_permission になる'
     if ($null -eq $ms) { Add-Result 3 '拒否の前に needs_permission になる' 'NG' '180 秒以内に needs_permission にならなかった'; return }
     $ms = Wait-Until { -not (Test-Attention @('needs_permission')) } 120 '拒否して needs_permission が解除される'
     if ($null -eq $ms) { Add-Result 3 '拒否すると needs_permission が解除される' 'NG' '120 秒たっても needs_permission のまま'; return }
@@ -304,8 +366,9 @@ function Step3 {
 function Step4 {
     Show-Step 4 '応答の後に done、次の入力で working'
     if (-not (Confirm-Session 4)) { return }
+    $start = Get-NowMs
     Show-Action '「1 から 10 まで数えて」と入力してください。'
-    $ms = Wait-Until { Test-Attention @('done') } 120 'done になる'
+    $ms = Wait-Until { Test-Attention @('done') $start } 120 'done になる'
     if ($null -eq $ms) { Add-Result 4 '応答の後に done' 'NG' '120 秒以内に done にならなかった'; return }
     Add-Result 4 '応答の後に done' 'OK' 'done になった'
     $since = (Get-LiveRows | Select-Object -First 1).Since
@@ -317,24 +380,54 @@ function Step4 {
 function Step5 {
     Show-Step 5 'Esc で中断 → idle'
     if (-not (Confirm-Session 5)) { return }
+    $start = Get-NowMs
     Show-Action '「日本の 47 都道府県を、それぞれ 3 行で説明して」と入力し、書き始めたら Esc を押してください。'
-    $ms = Wait-Until { Test-Attention @('working') } 120 'working になる'
+    $ms = Wait-Until { Test-Attention @('working') $start } 120 'working になる'
     if ($null -eq $ms) { Add-Result 5 'Esc の前に working になる' '中止' '120 秒以内に working にならなかった'; return }
-    $ms = Wait-Until { @(Get-SessionFiles | Where-Object Status -eq 'idle').Count -gt 0 } 180 'Esc でセッションファイルが idle になる'
+    $row = Get-LiveRows | Where-Object { $_.Attention -eq 'working' -and $_.Since -ge $start } | Select-Object -First 1
+    $workingSince = $row.Since
+    $ms = Wait-Until { @(Get-SessionFiles | Where-Object { $_.SessionId -eq $row.SessionId -and $_.Status -eq 'idle' -and $_.UpdatedAt -gt $workingSince }).Count -gt 0 } 180 'Esc でセッションファイルが idle になる'
     if ($null -eq $ms) { Add-Result 5 'Esc で中断すると idle になる' '中止' '180 秒以内にセッションファイルが idle にならなかった'; return }
-    $ms = Wait-Until { Test-Attention @('idle') } 30 'cc-ran が idle になる'
+    $seenAt = Get-NowMs
+    $firstUpdatedAt = (Get-SessionFiles | Where-Object SessionId -eq $row.SessionId | Select-Object -First 1).UpdatedAt
+    # cc-ran が idle になるまで、cc-ran の状態とセッションファイル（status、statusUpdatedAt、項目の名前と型）の変化を 0.5 秒ごとに記録する。
+    # cc-ran は、statusUpdatedAt が working になった時刻より後で、そこから 3 秒たったら idle にする。
+    $log = [System.Collections.Generic.List[string]]::new()
+    $last = ''
+    $ms = $null
+    $watch = [Diagnostics.Stopwatch]::StartNew()
+    while ($watch.Elapsed.TotalSeconds -lt 30) {
+        $file = Get-SessionFiles | Where-Object SessionId -eq $row.SessionId | Select-Object -First 1
+        $attention = (Get-LiveRows | Where-Object SessionId -eq $row.SessionId | Select-Object -First 1).Attention
+        $fileText = if ($file) { "status=$($file.Status) statusUpdatedAt=最初の値の$(Format-Diff $file.UpdatedAt $firstUpdatedAt)秒後 項目=[$($file.Shape)]" } else { 'ファイルなし' }
+        $text = "cc-ran=$attention $fileText"
+        if ($text -ne $last) {
+            $log.Add("$(Format-Seconds $watch.ElapsedMilliseconds) 秒：$text")
+            Write-Host "    $($log[$log.Count - 1])"
+            $last = $text
+        }
+        if ($attention -eq 'idle') { $ms = [int64]$watch.ElapsedMilliseconds; break }
+        Start-Sleep -Milliseconds 500
+    }
+    $idleSince = (Get-LiveRows | Where-Object SessionId -eq $row.SessionId | Select-Object -First 1).Since
+    $times = (@(
+        "idle を見つけた時の statusUpdatedAt：working になった時刻の $(Format-Diff $firstUpdatedAt $workingSince) 秒後、見つけた時刻の $(Format-Diff $seenAt $firstUpdatedAt) 秒前"
+        "cc-ran の idle の since：最初の statusUpdatedAt の $(Format-Diff $idleSince $firstUpdatedAt) 秒後"
+        '変化（見つけてからの秒数）：'
+    ) + @($log)) -join "`n"
     if ($null -eq $ms) {
-        Add-Result 5 'Esc で中断すると idle になる' 'NG' ('セッションファイルが idle になってから 30 秒、cc-ran は ' + ((Get-LiveRows | ForEach-Object Attention) -join ','))
+        Add-Result 5 'Esc で中断すると idle になる' 'NG' ('セッションファイルが idle になってから 30 秒、cc-ran は ' + ((Get-LiveRows | ForEach-Object Attention) -join ',') + "`n" + $times)
     } else {
-        Add-Result 5 'Esc で中断すると idle になる' 'OK' "セッションファイルが idle になってから $([math]::Round($ms / 1000, 1)) 秒"
+        Add-Result 5 'Esc で中断すると idle になる' 'OK' ("セッションファイルが idle になってから $(Format-Seconds $ms) 秒`n" + $times)
     }
 }
 
 function Step6 {
     Show-Step 6 '承認のダイアログを Esc で閉じる'
     if (-not (Confirm-Session 6)) { return }
-    Show-Action '「hello3.txt というファイルを作って」と入力し、ダイアログが出たら Esc で閉じてください。'
-    $ms = Wait-Until { Test-Attention @('needs_permission') } 180 'needs_permission になる'
+    $start = Get-NowMs
+    Show-Action "「$(New-FileName) というファイルを作って」と入力し、ダイアログが出たら Esc で閉じてください。"
+    $ms = Wait-Until { Test-Attention @('needs_permission') $start } 180 'needs_permission になる'
     if ($null -eq $ms) { Add-Result 6 'Esc の前に needs_permission になる' '中止' '180 秒以内に needs_permission にならなかった'; return }
     Wait-Enter 'ダイアログを Esc で閉じた'
     Show-Note 'Esc で閉じた後の状態を 10 秒記録します。'
@@ -387,25 +480,43 @@ function Step9 {
 function Step10 {
     Show-Step 10 'セッションを 2 つ並べて、並列のサブエージェントの承認待ちが消えない'
     if (-not (Confirm-Session 10)) { return }
+    # 前の手順の needs_permission が残っていると、「消えなかった」かどうかを判定できない。
+    if (Test-Attention @('needs_permission')) {
+        Add-Result 10 '始める前に needs_permission の行がない' '中止' ('前の手順の needs_permission が残っている：' + (Get-PairText) + "`n手順 10 は -Only 10 で単独で実行してください")
+        return
+    }
     Open-Session
     $ms = Wait-Until { @(Get-LiveRows).Count -ge 2 } 180 '2 つ目のセッションの行が出る（新しいウィンドウで「こんにちは」と入力）'
     Add-Result 10 'セッションを 2 つ並べると行が 2 つ' $(if ($null -ne $ms) { 'OK' } else { 'NG' }) ("行：" + ((Get-LiveRows | ForEach-Object Attention) -join ','))
+    $start = Get-NowMs
     Show-Action 'どちらかのウィンドウで「サブエージェントを 2 つ並列で使い、それぞれ a.txt と b.txt を作らせて」と入力してください。ダイアログには 1 つずつ、ゆっくり答えてください。'
-    $ms = Wait-Until { Test-Attention @('needs_permission') } 300 'needs_permission になる'
+    $ms = Wait-Until { Test-Attention @('needs_permission') $start } 300 'needs_permission になる'
     if ($null -eq $ms) { Add-Result 10 'サブエージェントの承認で needs_permission' '中止' '300 秒以内に needs_permission にならなかった'; return }
     Show-Note 'すべてのダイアログに答え終わったら、このウィンドウで Enter を押してください。それまでの状態を記録します。'
+    # 状態は行ごとに「cc-ran の状態/セッションファイルの status」。DB のイベントと突き合わせられるよう、時刻も残す。
     $seen = [System.Collections.Generic.List[string]]::new()
+    $log = [System.Collections.Generic.List[string]]::new()
     $lost = $false
+    # それまでに押されたキー（先に押した Enter など）を捨てる。残っていると、記録せずにすぐ終わってしまう。
+    while ([Console]::KeyAvailable) { [void][Console]::ReadKey($true) }
     while ($true) {
+        $state = Get-PairText
+        if ($seen.Count -eq 0 -or $seen[$seen.Count - 1] -ne $state) {
+            $seen.Add($state)
+            $log.Add((Get-Date -Format 'HH:mm:ss.f') + ' ' + $state)
+            Write-Host "    $($log[$log.Count - 1])"
+        }
         if ([Console]::KeyAvailable -and [Console]::ReadKey($true).Key -eq 'Enter') { break }
-        $state = (Get-LiveRows | ForEach-Object Attention) -join ','
-        if ($seen.Count -eq 0 -or $seen[$seen.Count - 1] -ne $state) { $seen.Add($state); Write-Host "    $state" }
         Start-Sleep -Milliseconds 500
+    }
+    if ($seen.Count -lt 2) {
+        Add-Result 10 '答え終わるまで needs_permission が残る' '中止' ("ダイアログに答える前に Enter が押された（状態の変化が記録できなかった）：`n" + ($log -join "`n"))
+        return
     }
     # 最後のダイアログに答えた直後の変化を除いて、needs_permission が一度でも消えていたら NG。
     $before = if ($seen.Count -gt 1) { $seen[0..($seen.Count - 2)] } else { $seen }
     foreach ($state in $before) { if ($state -notmatch 'needs_permission') { $lost = $true } }
-    Add-Result 10 '答え終わるまで needs_permission が残る' $(if ($lost) { 'NG' } else { 'OK' }) ('状態の変化：' + ($seen -join ' → '))
+    Add-Result 10 '答え終わるまで needs_permission が残る' $(if ($lost) { 'NG' } else { 'OK' }) ("状態の変化（cc-ran/セッションファイル）：`n" + ($log -join "`n"))
 }
 
 # ---------------------------------------------------------------------------
@@ -430,6 +541,16 @@ if ($Check) {
     exit 0
 }
 
+$steps = 1..10
+if ($Only.Count -gt 0) {
+    $steps = @($Only -split '[,\s]+' | Where-Object { $_ } | ForEach-Object { [int]$_ })
+    $bad = @($steps | Where-Object { $_ -lt 1 -or $_ -gt 10 })
+    if ($bad.Count -gt 0) {
+        Write-Host "手順の番号は 1〜10 です：$($bad -join ', ')" -ForegroundColor Red
+        exit 1
+    }
+}
+
 $script:StartedAt = Get-Date -Format 'yyyy-MM-dd HH:mm:ss'
 $script:TestDir = Get-NormalizedPath (Join-Path $env:TEMP ('cc-ran-e2e-' + (Get-Date -Format 'yyyyMMdd-HHmmss')))
 New-Item -ItemType Directory -Force $script:TestDir | Out-Null
@@ -440,8 +561,6 @@ Write-Host "テスト用のフォルダ：$($script:TestDir)"
 Write-Host "結果：$($script:ResultsPath)"
 Write-Host 'Claude Code のウィンドウは、このスクリプトが開きます。案内（▶）に従って操作してください。'
 
-$steps = 1..10
-if ($Only.Count -gt 0) { $steps = $Only }
 foreach ($number in $steps) {
     try {
         & "Step$number"
