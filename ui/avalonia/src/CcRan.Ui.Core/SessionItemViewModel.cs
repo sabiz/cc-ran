@@ -56,22 +56,49 @@ public partial class SessionItemViewModel(SessionRow row, TimeProvider time) : O
     };
 
     /// <summary>状態の記号（色だけに頼らずに区別するため。7 つの状態と「不明」で、すべて違う）。</summary>
-    public string AttentionGlyph => throw new NotImplementedException();
+    public string AttentionGlyph => Row.Attention switch
+    {
+        Attention.NeedsPermission => "!",
+        Attention.NeedsInput => "?",
+        Attention.Error => "✕",
+        Attention.Done => "✓",
+        Attention.Working => "…",
+        Attention.Idle => "○",
+        Attention.Ended => "■",
+        _ => "·",
+    };
 
     /// <summary>行に付けるスタイルのクラス（例 <c>attention-needs-permission</c>。不明は <c>attention-unknown</c>）。</summary>
-    public string AttentionClass => throw new NotImplementedException();
+    public string AttentionClass => Row.Attention switch
+    {
+        Attention.NeedsPermission => "attention-needs-permission",
+        Attention.NeedsInput => "attention-needs-input",
+        Attention.Error => "attention-error",
+        Attention.Done => "attention-done",
+        Attention.Working => "attention-working",
+        Attention.Idle => "attention-idle",
+        Attention.Ended => "attention-ended",
+        _ => "attention-unknown",
+    };
 
     /// <summary>コンテキストのバーに付けるクラス（<c>context-ok</c>、<c>context-warn</c>、<c>context-critical</c>、<c>context-unknown</c>）。</summary>
-    public string ContextClass => throw new NotImplementedException();
+    public string ContextClass => Row.ContextLevel switch
+    {
+        ContextLevel.Ok => "context-ok",
+        ContextLevel.Warn => "context-warn",
+        ContextLevel.Critical => "context-critical",
+        _ => "context-unknown",
+    };
 
     /// <summary>使用率の文字（例 <c>73.4%</c>、<c>150%</c>）。使用率が分からなければ <c>-</c>。</summary>
-    public string ContextText => throw new NotImplementedException();
+    public string ContextText =>
+        ContextPercent is { } percent ? percent.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) + "%" : "-";
 
     /// <summary>バーを出すか（使用率が分かるとき）。</summary>
-    public bool HasContext => throw new NotImplementedException();
+    public bool HasContext => ContextPercent is not null;
 
     /// <summary>バーの値。0〜100 に収める（150% でもはみ出さない）。</summary>
-    public double ContextBarValue => throw new NotImplementedException();
+    public double ContextBarValue => Math.Clamp(ContextPercent ?? 0, 0, 100);
 
     /// <summary>経過時間を今の時刻で計算し直し、変わっていれば通知する。</summary>
     public void Refresh() =>

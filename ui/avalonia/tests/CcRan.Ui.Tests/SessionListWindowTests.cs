@@ -1,7 +1,8 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
-using Avalonia.Interactivity;
+using Avalonia.Headless;
+using Avalonia.Input;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using CcRan.Ui.Core;
@@ -238,7 +239,11 @@ public sealed class SessionListWindowTests
         var dataDir = Path.Combine(Path.GetTempPath(), "cc-ran-ui-tests", "window-start");
         var (window, _) = Show(new Snapshot(SnapshotKind.Ok, Healthy with { DaemonAlive = false }, []), new DaemonLauncher(starter, dataDir));
 
-        Find<Button>(window, "StartDaemonButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        // ヘッドレスのマウスで、ボタンの真ん中を押して離す（実際のクリックと同じ経路で Command が動く）。
+        var button = Find<Button>(window, "StartDaemonButton");
+        var center = button.TranslatePoint(new Point(button.Bounds.Width / 2, button.Bounds.Height / 2), window)!.Value;
+        window.MouseDown(center, MouseButton.Left);
+        window.MouseUp(center, MouseButton.Left);
 
         Assert.Equal(1, starter.Calls);
     }

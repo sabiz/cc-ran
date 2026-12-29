@@ -1,4 +1,115 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:core="using:CcRan.Ui.Core"
+        xmlns:views="using:CcRan.Ui.Views"
         x:Class="CcRan.Ui.Views.SessionListWindow"
-        Title="cc-ran" />
+        x:DataType="core:SessionListViewModel"
+        Title="cc-ran"
+        Width="560" Height="640" MinWidth="360" MinHeight="240">
+  <Window.Styles>
+    <!-- 状態の色。色だけに頼らず、記号（AttentionIcon）と文字（AttentionLabel）でも区別する。 -->
+    <Style Selector="TextBlock.attention-needs-permission"><Setter Property="Foreground" Value="#C62828" /></Style>
+    <Style Selector="TextBlock.attention-needs-input"><Setter Property="Foreground" Value="#D84315" /></Style>
+    <Style Selector="TextBlock.attention-error"><Setter Property="Foreground" Value="#AD1457" /></Style>
+    <Style Selector="TextBlock.attention-done"><Setter Property="Foreground" Value="#1565C0" /></Style>
+    <Style Selector="TextBlock.attention-working"><Setter Property="Foreground" Value="#2E7D32" /></Style>
+    <Style Selector="TextBlock.attention-idle"><Setter Property="Foreground" Value="#616161" /></Style>
+    <Style Selector="TextBlock.attention-ended"><Setter Property="Foreground" Value="#9E9E9E" /></Style>
+    <Style Selector="TextBlock.attention-unknown"><Setter Property="Foreground" Value="#9E9E9E" /></Style>
+
+    <Style Selector="ProgressBar.context-ok"><Setter Property="Foreground" Value="#2E7D32" /></Style>
+    <Style Selector="ProgressBar.context-warn"><Setter Property="Foreground" Value="#EF6C00" /></Style>
+    <Style Selector="ProgressBar.context-critical"><Setter Property="Foreground" Value="#C62828" /></Style>
+    <Style Selector="ProgressBar.context-unknown"><Setter Property="Foreground" Value="#9E9E9E" /></Style>
+
+    <Style Selector="Border.banner">
+      <Setter Property="Padding" Value="10,8" />
+      <Setter Property="CornerRadius" Value="4" />
+      <Setter Property="Background" Value="#FFF3E0" />
+    </Style>
+    <Style Selector="TextBlock.secondary">
+      <Setter Property="Foreground" Value="#757575" />
+      <Setter Property="FontSize" Value="12" />
+    </Style>
+  </Window.Styles>
+
+  <DockPanel>
+    <StackPanel DockPanel.Dock="Top" Margin="8,8,8,0" Spacing="6">
+      <Border x:Name="ContractMismatchBanner" Classes="banner" IsVisible="{Binding ShowContractMismatch}">
+        <TextBlock TextWrapping="Wrap"
+                   Text="バージョン不一致：監視側（cc-ran）と UI（cc-ran-ui）の版が合いません。両方を同じリリースにそろえてください。" />
+      </Border>
+
+      <Border x:Name="MonitorStoppedBanner" Classes="banner" IsVisible="{Binding ShowMonitorStopped}">
+        <DockPanel>
+          <Button x:Name="StartDaemonButton" DockPanel.Dock="Right" Margin="8,0,0,0" VerticalAlignment="Center"
+                  Content="daemon を起動" Command="{Binding StartDaemonCommand}" />
+          <TextBlock TextWrapping="Wrap" VerticalAlignment="Center"
+                     Text="監視停止中：daemon が動いていないので、表示が古いかもしれません。次の Hook で起動します。" />
+        </DockPanel>
+      </Border>
+
+      <Border x:Name="PluginMissingBanner" Classes="banner" IsVisible="{Binding ShowPluginMissing}">
+        <StackPanel Spacing="2">
+          <TextBlock TextWrapping="Wrap" Text="プラグイン未導入：まだ Hook を受け取っていません。Claude Code で次の 2 つを実行してください。" />
+          <SelectableTextBlock FontFamily="Consolas,Menlo,monospace" Text="/plugin marketplace add sabiz/cc-ran" />
+          <SelectableTextBlock FontFamily="Consolas,Menlo,monospace" Text="/plugin install cc-ran@cc-ran" />
+          <TextBlock TextWrapping="Wrap" Classes="secondary" Text="導入の状態は、ターミナルで cc-ran doctor を実行すると確かめられます。" />
+        </StackPanel>
+      </Border>
+
+      <TextBlock x:Name="ErrorText" TextWrapping="Wrap" Foreground="#C62828"
+                 IsVisible="{Binding HasError}" Text="{Binding LastError}" />
+    </StackPanel>
+
+    <Panel>
+      <TextBlock x:Name="EmptyState" IsVisible="{Binding IsEmpty}" Classes="secondary"
+                 HorizontalAlignment="Center" VerticalAlignment="Center"
+                 Text="起動中のセッションはありません" />
+
+      <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+        <ItemsControl x:Name="SessionList" ItemsSource="{Binding Sessions}" Margin="0,4,0,8">
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="core:SessionItemViewModel">
+              <Border Margin="8,2" Padding="8,6" CornerRadius="4" BorderThickness="1" BorderBrush="#E0E0E0">
+                <Grid ColumnDefinitions="28,*,Auto" RowDefinitions="Auto,Auto,Auto">
+                  <TextBlock x:Name="AttentionIcon" Grid.RowSpan="2" FontSize="18" FontWeight="Bold"
+                             VerticalAlignment="Center" HorizontalAlignment="Center"
+                             Text="{Binding AttentionGlyph}" views:StateClass.Name="{Binding AttentionClass}" />
+
+                  <TextBlock x:Name="DisplayName" Grid.Column="1" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
+                             Text="{Binding DisplayName}" ToolTip.Tip="{Binding DisplayName}" />
+                  <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" Margin="8,0,0,0">
+                    <TextBlock x:Name="AttentionLabel" FontWeight="SemiBold"
+                               Text="{Binding AttentionLabel}" views:StateClass.Name="{Binding AttentionClass}" />
+                    <TextBlock x:Name="Elapsed" Classes="secondary" VerticalAlignment="Center" Text="{Binding ElapsedText}" />
+                  </StackPanel>
+
+                  <TextBlock x:Name="Cwd" Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2" Classes="secondary"
+                             TextTrimming="CharacterEllipsis" Text="{Binding Cwd}" ToolTip.Tip="{Binding Cwd}" />
+
+                  <Grid Grid.Row="2" Grid.Column="1" Grid.ColumnSpan="2" Margin="0,4,0,0"
+                        ColumnDefinitions="Auto,Auto,Auto,*,Auto">
+                    <ProgressBar x:Name="ContextBar" Width="96" MinWidth="0" Height="6" Minimum="0" Maximum="100"
+                                 VerticalAlignment="Center"
+                                 IsVisible="{Binding HasContext}" Value="{Binding ContextBarValue}"
+                                 views:StateClass.Name="{Binding ContextClass}" />
+                    <TextBlock x:Name="ContextText" Grid.Column="1" Margin="6,0,0,0" Classes="secondary"
+                               Text="{Binding ContextText}" />
+                    <Border x:Name="EstimatedBadge" Grid.Column="2" Margin="6,0,0,0" Padding="4,0" CornerRadius="3"
+                            Background="#ECEFF1" IsVisible="{Binding IsEstimated}">
+                      <TextBlock Classes="secondary" Text="推定" />
+                    </Border>
+                    <TextBlock x:Name="Model" Grid.Column="3" Margin="8,0,0,0" Classes="secondary"
+                               TextTrimming="CharacterEllipsis" Text="{Binding Model}" />
+                    <TextBlock x:Name="Kind" Grid.Column="4" Margin="8,0,0,0" Classes="secondary" Text="{Binding KindLabel}" />
+                  </Grid>
+                </Grid>
+              </Border>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+      </ScrollViewer>
+    </Panel>
+  </DockPanel>
+</Window>

@@ -82,16 +82,16 @@ public partial class SessionListViewModel(TimeProvider time, DaemonLauncher? lau
     }
 
     /// <summary>「監視停止中」のバナーを出すか（<see cref="Banners"/> から。View の表示用）。</summary>
-    public bool ShowMonitorStopped => throw new NotImplementedException();
+    public bool ShowMonitorStopped => _banners.Contains(BannerKind.MonitorStopped);
 
     /// <summary>「プラグイン未導入」のバナーを出すか。</summary>
-    public bool ShowPluginMissing => throw new NotImplementedException();
+    public bool ShowPluginMissing => _banners.Contains(BannerKind.PluginMissing);
 
     /// <summary>「バージョン不一致」のバナーを出すか。</summary>
-    public bool ShowContractMismatch => throw new NotImplementedException();
+    public bool ShowContractMismatch => _banners.Contains(BannerKind.ContractMismatch);
 
     /// <summary><see cref="LastError"/> があるか。</summary>
-    public bool HasError => throw new NotImplementedException();
+    public bool HasError => _lastError is not null;
 
     /// <summary>「daemon を起動」。launcher がなければ実行できない。</summary>
     public IRelayCommand StartDaemonCommand => _startDaemonCommand ??= new RelayCommand(StartDaemon, () => launcher is not null);
@@ -117,7 +117,13 @@ public partial class SessionListViewModel(TimeProvider time, DaemonLauncher? lau
     }
 
     /// <summary>読み取りのエラーを優先して出す。</summary>
-    private void UpdateLastError() => SetProperty(ref _lastError, _readError ?? _launchError, nameof(LastError));
+    private void UpdateLastError()
+    {
+        if (SetProperty(ref _lastError, _readError ?? _launchError, nameof(LastError)))
+        {
+            OnPropertyChanged(nameof(HasError));
+        }
+    }
 
     /// <summary>トレイの件数に含める状態（spec §7.1）。</summary>
     private static bool IsCounted(Attention attention) =>
@@ -157,6 +163,9 @@ public partial class SessionListViewModel(TimeProvider time, DaemonLauncher? lau
         {
             _banners = banners;
             OnPropertyChanged(nameof(Banners));
+            OnPropertyChanged(nameof(ShowMonitorStopped));
+            OnPropertyChanged(nameof(ShowPluginMissing));
+            OnPropertyChanged(nameof(ShowContractMismatch));
         }
     }
 }
