@@ -10,6 +10,7 @@ internal static class ContractPaths
     public static string ColumnsJson => Path.Combine(Contracts, "schema", "columns.json");
     public static string ModelsJson => Path.Combine(Contracts, "models.json");
     public static string Fixtures => Path.Combine(Contracts, "fixtures");
+    public static string DbSeeds => Path.Combine(Fixtures, "db-seeds");
 
     private static string FindRepoRoot()
     {

@@ -7,6 +7,7 @@
 - `hook-inputs/<Event>[.<variant>].json`
 - `session-files/<case>.json`
 - `transcripts/<case>.jsonl`
+- `db-seeds/<state>.sql`（`001_init.sql` の後に流す SQL。一覧は `db-seeds/README.md`）
 
 `scenarios/` と `db-seeds/` は、それを使うテストと一緒に plan 01 / 02 で追加します。
 
