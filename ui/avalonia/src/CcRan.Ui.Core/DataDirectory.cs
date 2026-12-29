@@ -12,9 +12,24 @@ public static class DataDirectory
     /// <item>区切りは <paramref name="isWindows"/> で決める（実行中の OS ではない）。</item>
     /// </list>
     /// </summary>
-    public static string Resolve(Func<string, string?> getEnv, bool isWindows, string homeDir) =>
-        throw new NotImplementedException();
+    public static string Resolve(Func<string, string?> getEnv, bool isWindows, string homeDir)
+    {
+        var ccRanHome = getEnv("CC_RAN_HOME");
+        if (!string.IsNullOrEmpty(ccRanHome))
+        {
+            return ccRanHome;
+        }
+
+        if (!isWindows)
+        {
+            return homeDir.TrimEnd('/') + "/Library/Application Support/cc-ran";
+        }
+
+        var localAppData = getEnv("LOCALAPPDATA");
+        var baseDir = string.IsNullOrEmpty(localAppData) ? homeDir.TrimEnd('\\') + @"\AppData\Local" : localAppData.TrimEnd('\\');
+        return baseDir + @"\cc-ran";
+    }
 
     /// <summary><c>&lt;dataDir&gt;/cc-ran.db</c>（区切りは実行中の OS のもの）。</summary>
-    public static string DatabasePath(string dataDir) => throw new NotImplementedException();
+    public static string DatabasePath(string dataDir) => Path.Combine(dataDir, "cc-ran.db");
 }
