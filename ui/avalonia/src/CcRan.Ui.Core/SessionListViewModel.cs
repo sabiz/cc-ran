@@ -81,6 +81,18 @@ public partial class SessionListViewModel(TimeProvider time, DaemonLauncher? lau
         SetProperty(ref _isEmpty, snapshot.Kind == SnapshotKind.Ok && rows.Count == 0, nameof(IsEmpty));
     }
 
+    /// <summary>「監視停止中」のバナーを出すか（<see cref="Banners"/> から。View の表示用）。</summary>
+    public bool ShowMonitorStopped => throw new NotImplementedException();
+
+    /// <summary>「プラグイン未導入」のバナーを出すか。</summary>
+    public bool ShowPluginMissing => throw new NotImplementedException();
+
+    /// <summary>「バージョン不一致」のバナーを出すか。</summary>
+    public bool ShowContractMismatch => throw new NotImplementedException();
+
+    /// <summary><see cref="LastError"/> があるか。</summary>
+    public bool HasError => throw new NotImplementedException();
+
     /// <summary>「daemon を起動」。launcher がなければ実行できない。</summary>
     public IRelayCommand StartDaemonCommand => _startDaemonCommand ??= new RelayCommand(StartDaemon, () => launcher is not null);
 

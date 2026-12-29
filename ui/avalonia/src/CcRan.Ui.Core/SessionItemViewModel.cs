@@ -55,6 +55,24 @@ public partial class SessionItemViewModel(SessionRow row, TimeProvider time) : O
         _ => "不明",
     };
 
+    /// <summary>状態の記号（色だけに頼らずに区別するため。7 つの状態と「不明」で、すべて違う）。</summary>
+    public string AttentionGlyph => throw new NotImplementedException();
+
+    /// <summary>行に付けるスタイルのクラス（例 <c>attention-needs-permission</c>。不明は <c>attention-unknown</c>）。</summary>
+    public string AttentionClass => throw new NotImplementedException();
+
+    /// <summary>コンテキストのバーに付けるクラス（<c>context-ok</c>、<c>context-warn</c>、<c>context-critical</c>、<c>context-unknown</c>）。</summary>
+    public string ContextClass => throw new NotImplementedException();
+
+    /// <summary>使用率の文字（例 <c>73.4%</c>、<c>150%</c>）。使用率が分からなければ <c>-</c>。</summary>
+    public string ContextText => throw new NotImplementedException();
+
+    /// <summary>バーを出すか（使用率が分かるとき）。</summary>
+    public bool HasContext => throw new NotImplementedException();
+
+    /// <summary>バーの値。0〜100 に収める（150% でもはみ出さない）。</summary>
+    public double ContextBarValue => throw new NotImplementedException();
+
     /// <summary>経過時間を今の時刻で計算し直し、変わっていれば通知する。</summary>
     public void Refresh() =>
         SetProperty(ref _elapsedText, FormatElapsed(time.GetUtcNow().ToUnixTimeMilliseconds() - Row.AttentionSince), nameof(ElapsedText));

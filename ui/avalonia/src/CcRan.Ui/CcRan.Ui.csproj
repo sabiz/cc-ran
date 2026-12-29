@@ -3,6 +3,8 @@
     <OutputType>WinExe</OutputType>
     <AssemblyName>cc-ran-ui</AssemblyName>
     <RootNamespace>CcRan.Ui</RootNamespace>
+    <!-- Native AOT のため、バインディングはすべてコンパイル済みにする（リフレクションを使わない）。 -->
+    <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Avalonia" />

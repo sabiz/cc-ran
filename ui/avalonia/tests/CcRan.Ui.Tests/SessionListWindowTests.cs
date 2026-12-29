@@ -1,0 +1,291 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Headless.XUnit;
+using Avalonia.Interactivity;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+using CcRan.Ui.Core;
+using CcRan.Ui.Views;
+using Microsoft.Extensions.Time.Testing;
+
+namespace CcRan.Ui.Tests;
+
+/// <summary>起動の呼び出しを数える偽物。</summary>
+internal sealed class CountingStarter : IProcessStarter
+{
+    public int Calls { get; private set; }
+
+    public bool TryStart(string fileName, string arguments, string workingDirectory, out string? error)
+    {
+        Calls++;
+        error = null;
+        return true;
+    }
+}
+
+public sealed class SessionListWindowTests
+{
+    private const long Now = 1_800_000_100_000;
+
+    private static readonly MonitorStatus Healthy = new("1.0", DaemonAlive: true, DaemonHeartbeatAt: Now, HooksSeen: true);
+
+    private readonly FakeTimeProvider _time = new(DateTimeOffset.FromUnixTimeMilliseconds(Now));
+
+    private static SessionRow Row(
+        string name,
+        Attention attention = Attention.Working,
+        long sortRank = 0,
+        double? ratio = 0.5,
+        ContextLevel level = ContextLevel.Ok,
+        WindowSource source = WindowSource.Builtin,
+        string? cwd = "/work/project",
+        SessionKind kind = SessionKind.Interactive) =>
+        new("id-" + name, "local", name, cwd, kind, attention, Now - 180_000, null, null, ratio, level, source,
+            "claude-opus-5-5", Now, sortRank);
+
+    private static Snapshot Ok(params SessionRow[] rows) => new(SnapshotKind.Ok, Healthy, rows);
+
+    private (SessionListWindow Window, SessionListViewModel Vm) Show(Snapshot snapshot, DaemonLauncher? launcher = null, double width = 640)
+    {
+        var vm = new SessionListViewModel(_time, launcher);
+        vm.Apply(snapshot);
+        var window = new SessionListWindow { DataContext = vm, Width = width, Height = 600 };
+        window.Show();
+        Layout(window);
+        return (window, vm);
+    }
+
+    private static void Layout(Window window)
+    {
+        Dispatcher.UIThread.RunJobs();
+        window.UpdateLayout();
+        Dispatcher.UIThread.RunJobs();
+    }
+
+    private static T Find<T>(Visual root, string name) where T : Control =>
+        FindAll<T>(root, name).FirstOrDefault() ?? throw new InvalidOperationException($"{name}（{typeof(T).Name}）が見つかりません。");
+
+    private static List<T> FindAll<T>(Visual root, string name) where T : Control =>
+        root.GetVisualDescendants().OfType<T>().Where(control => control.Name == name).ToList();
+
+    private static List<string?> Texts(Visual root, string name) => FindAll<TextBlock>(root, name).Select(text => text.Text).ToList();
+
+    /// <summary>自分と祖先がすべて表示されているか。</summary>
+    private static bool Shown(Control control) =>
+        control.IsVisible && control.GetVisualAncestors().OfType<Control>().All(ancestor => ancestor.IsVisible);
+
+    [AvaloniaFact]
+    public void Rows_render_in_order()
+    {
+        var (window, _) = Show(Ok(Row("gamma", sortRank: 0), Row("alpha", sortRank: 1), Row("beta", sortRank: 2)));
+
+        Assert.NotNull(Find<ItemsControl>(window, "SessionList"));
+        Assert.Equal(["gamma", "alpha", "beta"], Texts(window, "DisplayName"));
+    }
+
+    [AvaloniaFact]
+    public void Row_shows_name_label_cwd_elapsed_model_kind()
+    {
+        var (window, _) = Show(Ok(Row("demo", Attention.Done, kind: SessionKind.Bg, cwd: "/work/demo")));
+
+        Assert.Equal("demo", Find<TextBlock>(window, "DisplayName").Text);
+        Assert.Equal("完了", Find<TextBlock>(window, "AttentionLabel").Text);
+        Assert.Equal("/work/demo", Find<TextBlock>(window, "Cwd").Text);
+        Assert.Equal("3分", Find<TextBlock>(window, "Elapsed").Text);
+        Assert.Equal("claude-opus-5-5", Find<TextBlock>(window, "Model").Text);
+        Assert.Equal("バックグラウンド", Find<TextBlock>(window, "Kind").Text);
+    }
+
+    [AvaloniaFact]
+    public void Each_attention_gets_its_class_icon_and_label()
+    {
+        var attentions = new[]
+        {
+            Attention.NeedsPermission, Attention.NeedsInput, Attention.Error, Attention.Done,
+            Attention.Working, Attention.Idle, Attention.Ended,
+        };
+        var (window, _) = Show(Ok(attentions.Select((attention, i) => Row("s" + i, attention, sortRank: i)).ToArray()));
+
+        var icons = FindAll<TextBlock>(window, "AttentionIcon");
+        Assert.Equal(7, icons.Count);
+        string[] expected =
+        [
+            "attention-needs-permission", "attention-needs-input", "attention-error", "attention-done",
+            "attention-working", "attention-idle", "attention-ended",
+        ];
+        for (var i = 0; i < 7; i++)
+        {
+            Assert.Contains(expected[i], icons[i].Classes);
+        }
+
+        // 色だけに頼らない：記号と文字も 7 つとも違う。
+        Assert.Equal(7, icons.Select(icon => icon.Text).Distinct().Count());
+        Assert.Equal(7, Texts(window, "AttentionLabel").Distinct().Count());
+    }
+
+    [AvaloniaFact]
+    public void Context_bar_value_class_and_text()
+    {
+        var (window, _) = Show(Ok(Row("warn", ratio: 0.734, level: ContextLevel.Warn)));
+
+        var bar = Find<ProgressBar>(window, "ContextBar");
+        Assert.True(Shown(bar));
+        Assert.Equal(73.4, bar.Value, 6);
+        Assert.Contains("context-warn", bar.Classes);
+        Assert.Equal("73.4%", Find<TextBlock>(window, "ContextText").Text);
+    }
+
+    [AvaloniaFact]
+    public void Context_over_100_percent_keeps_the_bar_inside_and_shows_the_real_number()
+    {
+        var (window, _) = Show(Ok(Row("over", ratio: 1.5, level: ContextLevel.Critical)));
+
+        var bar = Find<ProgressBar>(window, "ContextBar");
+        Assert.True(bar.Value <= bar.Maximum);
+        Assert.Contains("context-critical", bar.Classes);
+        Assert.Equal("150%", Find<TextBlock>(window, "ContextText").Text);
+    }
+
+    [AvaloniaFact]
+    public void Context_bar_is_hidden_without_a_ratio()
+    {
+        var (window, _) = Show(Ok(Row("unknown", ratio: null, level: ContextLevel.Unknown)));
+
+        Assert.False(Shown(Find<ProgressBar>(window, "ContextBar")));
+    }
+
+    [AvaloniaFact]
+    public void Estimated_badge_only_for_fallback()
+    {
+        var (window, _) = Show(Ok(Row("guess", source: WindowSource.Fallback, sortRank: 0), Row("known", source: WindowSource.Builtin, sortRank: 1)));
+
+        var badges = FindAll<Control>(window, "EstimatedBadge");
+        Assert.Equal(2, badges.Count);
+        Assert.True(Shown(badges[0]));
+        Assert.False(Shown(badges[1]));
+    }
+
+    [AvaloniaFact]
+    public void Empty_state_visible_only_when_empty()
+    {
+        var (empty, _) = Show(Ok());
+        Assert.True(Shown(Find<Control>(empty, "EmptyState")));
+
+        var (full, _) = Show(Ok(Row("one")));
+        Assert.False(Shown(Find<Control>(full, "EmptyState")));
+    }
+
+    [AvaloniaFact]
+    public void Healthy_shows_no_banner()
+    {
+        var (window, _) = Show(Ok(Row("one")));
+
+        Assert.False(Shown(Find<Control>(window, "MonitorStoppedBanner")));
+        Assert.False(Shown(Find<Control>(window, "PluginMissingBanner")));
+        Assert.False(Shown(Find<Control>(window, "ContractMismatchBanner")));
+    }
+
+    [AvaloniaFact]
+    public void Stopped_daemon_shows_its_banner_with_the_start_button()
+    {
+        var (window, _) = Show(new Snapshot(SnapshotKind.Ok, Healthy with { DaemonAlive = false }, []));
+
+        var banner = Find<Control>(window, "MonitorStoppedBanner");
+        Assert.True(Shown(banner));
+        Assert.True(Shown(Find<Button>(banner, "StartDaemonButton")));
+        Assert.False(Shown(Find<Control>(window, "PluginMissingBanner")));
+    }
+
+    [AvaloniaFact]
+    public void Missing_plugin_shows_its_banner_with_the_doctor_hint()
+    {
+        var (window, _) = Show(new Snapshot(SnapshotKind.Ok, Healthy with { HooksSeen = false }, []));
+
+        var banner = Find<Control>(window, "PluginMissingBanner");
+        Assert.True(Shown(banner));
+        var texts = banner.GetVisualDescendants().OfType<TextBlock>().Select(text => text.Text ?? "").ToList();
+        Assert.Contains(texts, text => text.Contains("cc-ran doctor"));
+        Assert.Contains(texts, text => text.Contains("/plugin install cc-ran@cc-ran"));
+    }
+
+    [AvaloniaFact]
+    public void Contract_mismatch_shows_only_its_banner()
+    {
+        var (window, _) = Show(new Snapshot(SnapshotKind.ContractMismatch, new MonitorStatus("2.0", false, null, false), []));
+
+        Assert.True(Shown(Find<Control>(window, "ContractMismatchBanner")));
+        Assert.False(Shown(Find<Control>(window, "MonitorStoppedBanner")));
+        Assert.False(Shown(Find<Control>(window, "PluginMissingBanner")));
+        Assert.False(Shown(Find<Control>(window, "EmptyState")));
+    }
+
+    [AvaloniaFact]
+    public void Banners_follow_later_snapshots()
+    {
+        var (window, vm) = Show(Ok(Row("one")));
+
+        vm.Apply(new Snapshot(SnapshotKind.Ok, Healthy with { DaemonAlive = false }, []));
+        Layout(window);
+
+        Assert.True(Shown(Find<Control>(window, "MonitorStoppedBanner")));
+        Assert.True(Shown(Find<Control>(window, "EmptyState")));
+    }
+
+    [AvaloniaFact]
+    public void Start_daemon_button_runs_the_command()
+    {
+        var starter = new CountingStarter();
+        var dataDir = Path.Combine(Path.GetTempPath(), "cc-ran-ui-tests", "window-start");
+        var (window, _) = Show(new Snapshot(SnapshotKind.Ok, Healthy with { DaemonAlive = false }, []), new DaemonLauncher(starter, dataDir));
+
+        Find<Button>(window, "StartDaemonButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+
+        Assert.Equal(1, starter.Calls);
+    }
+
+    [AvaloniaFact]
+    public void ErrorText_shows_last_error()
+    {
+        var (window, vm) = Show(Ok(Row("one")));
+        Assert.False(Shown(Find<TextBlock>(window, "ErrorText")));
+
+        vm.Apply(new Snapshot(SnapshotKind.Unavailable, null, []));
+        Layout(window);
+
+        var error = Find<TextBlock>(window, "ErrorText");
+        Assert.True(Shown(error));
+        Assert.Equal(SessionListViewModel.ReadErrorMessage, error.Text);
+    }
+
+    [AvaloniaFact]
+    public void Elapsed_text_follows_Tick()
+    {
+        var (window, vm) = Show(Ok(Row("one")));
+        _time.Advance(TimeSpan.FromMinutes(2));
+
+        vm.Tick();
+        Layout(window);
+
+        Assert.Equal("5分", Find<TextBlock>(window, "Elapsed").Text);
+    }
+
+    [AvaloniaFact]
+    public void Long_japanese_text_does_not_widen_window()
+    {
+        // Review Focus 4。japanese-long.sql と同じ形の、日本語の長い名前と長い cwd。
+        var longCwd = @"C:\Users\テストユーザー\Documents\" + string.Concat(Enumerable.Repeat(@"とても長いディレクトリの名前\", 12)) + "プロジェクト";
+        var (window, _) = Show(
+            Ok(Row("日本語のセッション名（とても長い名前で、一覧の幅を超えるかもしれない）", cwd: longCwd)),
+            width: 480);
+
+        Assert.Equal(480, window.Bounds.Width);
+        var cwd = Find<TextBlock>(window, "Cwd");
+        Assert.NotEqual(Avalonia.Media.TextTrimming.None, cwd.TextTrimming);
+        Assert.NotEqual(Avalonia.Media.TextTrimming.None, Find<TextBlock>(window, "DisplayName").TextTrimming);
+        foreach (var control in window.GetVisualDescendants().OfType<Control>().Where(Shown))
+        {
+            var right = control.TranslatePoint(new Point(control.Bounds.Width, 0), window)?.X ?? 0;
+            Assert.True(right <= 480.5, $"{control.GetType().Name} {control.Name} の右端が {right}");
+        }
+    }
+}
