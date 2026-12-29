@@ -73,6 +73,84 @@ test "config.parse: a partial thresholds object keeps the other default" {
     try std.testing.expectEqual(@as(f64, 0.95), only_critical.critical);
 }
 
+// 範囲の外の値（spec §5.1）。極端な値で計算があふれ、daemon が起動と停止を繰り返さないように。
+
+fn graceOf(arena_state: *std.heap.ArenaAllocator, value: []const u8) !i64 {
+    const json = try std.fmt.allocPrint(arena_state.allocator(), "{{\"endedGraceSeconds\": {s}}}", .{value});
+    return (try parseIn(arena_state, json)).ended_grace_ms;
+}
+
+test "config.parse: endedGraceSeconds outside 0 to 86400 gives the default" {
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    for ([_][]const u8{ "-1", "86401", "9223372036854775807", "-9223372036854775808" }) |value| {
+        std.testing.expectEqual(@as(i64, 300_000), try graceOf(&arena_state, value)) catch |err| {
+            std.debug.print("endedGraceSeconds = {s}\n", .{value});
+            return err;
+        };
+    }
+}
+
+test "config.parse: endedGraceSeconds 0 and 86400 are accepted" {
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    try std.testing.expectEqual(@as(i64, 0), try graceOf(&arena_state, "0"));
+    try std.testing.expectEqual(@as(i64, 86_400_000), try graceOf(&arena_state, "86400"));
+}
+
+test "config.parse: a threshold outside (0, 1] falls back to its own default" {
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    for ([_][]const u8{ "0", "-0.1", "1.5" }) |value| {
+        const bad_warn = try parseIn(&arena_state, try std.fmt.allocPrint(arena_state.allocator(), "{{\"thresholds\": {{\"warn\": {s}, \"critical\": 0.95}}}}", .{value}));
+        std.testing.expectEqual(@as(f64, 0.70), bad_warn.warn) catch |err| {
+            std.debug.print("warn = {s}\n", .{value});
+            return err;
+        };
+        try std.testing.expectEqual(@as(f64, 0.95), bad_warn.critical);
+
+        const bad_critical = try parseIn(&arena_state, try std.fmt.allocPrint(arena_state.allocator(), "{{\"thresholds\": {{\"warn\": 0.5, \"critical\": {s}}}}}", .{value}));
+        try std.testing.expectEqual(@as(f64, 0.5), bad_critical.warn);
+        std.testing.expectEqual(@as(f64, 0.90), bad_critical.critical) catch |err| {
+            std.debug.print("critical = {s}\n", .{value});
+            return err;
+        };
+    }
+}
+
+test "config.parse: 1 is a valid threshold" {
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    const settings = try parseIn(&arena_state, "{\"thresholds\": {\"warn\": 1, \"critical\": 1}}");
+    try std.testing.expectEqual(@as(f64, 1), settings.warn);
+    try std.testing.expectEqual(@as(f64, 1), settings.critical);
+}
+
+test "config.parse: warn above critical gives both defaults" {
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    for ([_][]const u8{
+        "{\"thresholds\": {\"warn\": 0.8, \"critical\": 0.5}}",
+        "{\"thresholds\": {\"warn\": 0.95}}", // 既定の critical（0.90）より大きい
+        "{\"thresholds\": {\"critical\": 0.6}}", // 既定の warn（0.70）より小さい
+    }) |json| {
+        const settings = try parseIn(&arena_state, json);
+        std.testing.expectEqual(@as(f64, 0.70), settings.warn) catch |err| {
+            std.debug.print("{s}\n", .{json});
+            return err;
+        };
+        try std.testing.expectEqual(@as(f64, 0.90), settings.critical);
+    }
+}
+
+test "config.parse: warn equal to critical is kept" {
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    const settings = try parseIn(&arena_state, "{\"thresholds\": {\"warn\": 0.8, \"critical\": 0.8}}");
+    try std.testing.expectEqual(@as(f64, 0.8), settings.warn);
+    try std.testing.expectEqual(@as(f64, 0.8), settings.critical);
+}
+
 test "config.parse: JSON that cannot be read gives the defaults" {
     var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena_state.deinit();

@@ -194,10 +194,19 @@ pub const Store = struct {
         _ = c.sqlite3_close_v2(self.db);
     }
 
-    /// WAL に切り替え（トランザクションの外で）、BEGIN IMMEDIATE の中で `user_version` を読み直す。
-    /// 0 なら 001_init.sql を流し、1 なら何もしない。2 以上は error.SchemaTooNew。
+    /// まず `user_version` を読み、1 ならロックを取らずに終える（2 以上は error.SchemaTooNew）。
+    /// 0 なら WAL に切り替え（トランザクションの外で）、BEGIN IMMEDIATE の中で `user_version` を読み直す。
+    /// 0 のままなら 001_init.sql を流し、1 なら何もしない（別の接続が先に作った）。2 以上は error.SchemaTooNew。
     /// 何度呼んでもよい。複数の接続から同時に呼んでもよい（ロックが取れなければ error.Busy）。
     pub fn ensureSchema(self: *Store) !void {
+        // すでに現在の版なら、書き込みロックを取らずに終える（hook は毎回呼ぶ。spec §5.2）。
+        // journal_mode は DB のファイルに残るので、作ったときに一度 WAL にすればよい。
+        switch (try self.queryInt("PRAGMA user_version")) {
+            0 => {},
+            1 => return,
+            else => return error.SchemaTooNew,
+        }
+
         // journal_mode はトランザクションの中では変えられない。
         try self.exec("PRAGMA journal_mode=WAL");
 
@@ -395,6 +404,15 @@ pub const Store = struct {
         }
         try self.commit();
         return true;
+    }
+
+    /// 記録された daemon_pid が pid なら true（heartbeat の古さは見ない）。書き込みのトランザクションの中でも呼べる。
+    pub fn holdsDaemonLock(self: *Store, pid: i64) !bool {
+        var stmt = try Stmt.prepare(self.db, "SELECT daemon_pid FROM monitor_state WHERE id = 1");
+        defer stmt.deinit();
+        if (!try stmt.step()) return error.SqliteFailed;
+        const recorded = stmt.optInt(0) orelse return false;
+        return recorded == pid;
     }
 
     /// 記録された daemon_pid が pid のときだけ heartbeat を now にして true。

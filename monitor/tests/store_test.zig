@@ -242,6 +242,25 @@ test "store.ensureSchema: calling it again keeps the data" {
     try std.testing.expectEqual(@as(?i64, 1), try raw.int("SELECT COUNT(*) FROM monitor_state"));
 }
 
+test "store.ensureSchema: an existing schema needs no write lock" {
+    // hook は毎回 ensureSchema を呼ぶ。書き込みロックを待つのは insertEvent の 1 回だけにする（spec §5.2）。
+    var t = try TestDb.init(null);
+    defer t.deinit();
+    {
+        var ready = try t.openReady();
+        ready.close();
+    }
+    var raw = try t.raw();
+    defer raw.close();
+    try raw.mustExec("BEGIN IMMEDIATE");
+    defer _ = raw.exec("ROLLBACK");
+
+    // busy_timeout 0：ロックを待つ処理があれば、すぐに Busy になる。
+    var store = try Store.open(t.path, .read_write_create, 0);
+    defer store.close();
+    try store.ensureSchema();
+}
+
 test "store.ensureSchema: a schema newer than this version is refused" {
     var t = try TestDb.init(null);
     defer t.deinit();
@@ -626,6 +645,36 @@ test "store.heartbeat: true while the lock is held, false after it is taken over
     try std.testing.expect(!try store.heartbeat(100, taken_at + 1));
     try std.testing.expectEqual(@as(?i64, 200), try raw.int("SELECT daemon_pid FROM monitor_state"));
     try std.testing.expectEqual(@as(?i64, taken_at), try raw.int("SELECT daemon_heartbeat_at FROM monitor_state"));
+}
+
+test "store.holdsDaemonLock: true only for the pid that holds the lock" {
+    var t = try TestDb.init(null);
+    defer t.deinit();
+    var store = try t.openReady();
+    defer store.close();
+    try std.testing.expect(!try store.holdsDaemonLock(100));
+
+    try std.testing.expect(try store.tryAcquireDaemonLock(100, null, t0));
+    try std.testing.expect(try store.holdsDaemonLock(100));
+    try std.testing.expect(!try store.holdsDaemonLock(200));
+
+    // heartbeat の古さは見ない（それは tryAcquireDaemonLock と heartbeat の役目）。
+    try std.testing.expect(try store.holdsDaemonLock(100));
+
+    try std.testing.expect(try store.tryAcquireDaemonLock(200, null, t0 + 10_001));
+    try std.testing.expect(!try store.holdsDaemonLock(100));
+    try std.testing.expect(try store.holdsDaemonLock(200));
+}
+
+test "store.holdsDaemonLock: works inside a write transaction" {
+    var t = try TestDb.init(null);
+    defer t.deinit();
+    var store = try t.openReady();
+    defer store.close();
+    try std.testing.expect(try store.tryAcquireDaemonLock(100, null, t0));
+    try store.begin();
+    defer store.rollback();
+    try std.testing.expect(try store.holdsDaemonLock(100));
 }
 
 test "store.heartbeatAge: null without a heartbeat, otherwise the difference" {

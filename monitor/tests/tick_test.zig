@@ -15,6 +15,8 @@ const ModelTable = cc_ran.context.ModelTable;
 
 const io = std.testing.io;
 const t0: i64 = 1_800_000_000_000;
+/// Fixture が tick の daemon として取るロックの pid。
+const fixture_daemon_pid: i64 = 4_000_001;
 const grace_ms: i64 = 300_000;
 
 // ---------------------------------------------------------------------------
@@ -98,6 +100,8 @@ const Fixture = struct {
         self.store = try Store.open(self.db_path, .read_write_create, 500);
         errdefer self.store.close();
         try self.store.ensureSchema();
+        // tick は、daemon のロックを持っているときだけ書く（spec §5.2）。テストの daemon として取っておく。
+        if (!try self.store.tryAcquireDaemonLock(fixture_daemon_pid, null, t0)) return error.TestUnexpectedResult;
         return self;
     }
 
@@ -135,6 +139,7 @@ const Fixture = struct {
             .table = self.table,
             .config = &self.config,
             .prober = self.prober.prober(),
+            .daemon_pid = fixture_daemon_pid,
         };
         return tick_mod.tick(&ctx, now);
     }
@@ -702,6 +707,30 @@ test "tick: an interrupted turn reconciles to idle after 3 seconds" {
     try f.tick(t0 + 4_000);
     try f.expectAttention("s1", "idle");
     try std.testing.expectEqual(@as(?i64, t0 + 1_000), try f.viewInt("s1", "attention_since"));
+}
+
+test "tick: a daemon that has lost its lock writes nothing" {
+    // 止まっていた daemon が起き、別の daemon がロックを引き継いだ後で tick した場合（spec §5.2）。
+    const f = try Fixture.init();
+    defer f.deinit();
+    try f.insert(sessionStart(t0, "s1", "startup"));
+    {
+        var r = try f.raw();
+        defer r.close();
+        try r.exec("UPDATE monitor_state SET daemon_pid = 4000002, daemon_heartbeat_at = 1800000000500 WHERE id = 1");
+    }
+    try std.testing.expectError(error.DaemonLockLost, f.tick(t0 + 1_000));
+    try std.testing.expectEqual(@as(i64, 0), try f.sessionCount());
+    try std.testing.expectEqual(@as(?i64, 0), try f.int("SELECT last_processed_seq FROM monitor_state"));
+    try std.testing.expectEqual(@as(?i64, 4_000_002), try f.int("SELECT daemon_pid FROM monitor_state"));
+}
+
+test "tick: a daemon that still holds its lock writes as usual" {
+    const f = try Fixture.init();
+    defer f.deinit();
+    try f.insert(sessionStart(t0, "s1", "startup"));
+    try f.tick(t0 + 1_000);
+    try std.testing.expectEqual(@as(i64, 1), try f.sessionCount());
 }
 
 fn by(agent: []const u8, row: EventRow) EventRow {

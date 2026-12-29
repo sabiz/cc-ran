@@ -11,7 +11,7 @@
 //! 7. 表示名。
 //! 8. 削除する行を決める（ended の猶予切れ、pid のない行の 24 時間切れ）。
 //! 9. 残った行の順位（rank.assign）。
-//! 10. BEGIN IMMEDIATE → 残った行を upsert、消す行を delete、markProcessed、pruneEvents → COMMIT。
+//! 10. BEGIN IMMEDIATE → daemon_pid が ctx.daemon_pid でなければ ROLLBACK して error.DaemonLockLost → 残った行を upsert、消す行を delete、markProcessed、pruneEvents → COMMIT。
 //!     途中で失敗したら rollback し、何も書かない（last_processed_seq も進めない）。
 //!
 //! 統合の規則（すべて session_id がキー）：
@@ -93,6 +93,8 @@ pub const Context = struct {
     table: ModelTable,
     config: *const Config,
     prober: Prober,
+    /// この daemon の pid。tick の書き込みは、monitor_state.daemon_pid がこの値のときだけ行う（spec §5.2）。
+    daemon_pid: i64,
 };
 
 /// tick の中で扱う 1 セッション分。row は書き込む値、file はこの tick で見つかったセッションファイル。
@@ -204,6 +206,8 @@ pub fn tick(ctx: *Context, now: i64) !void {
     // 10. 書き込みは 1 つのトランザクションで。失敗したら何も残さない。
     try ctx.store.begin();
     errdefer ctx.store.rollback();
+    // ロックを奪われていたら何も書かない（止まっていた daemon が、引き継いだ daemon の結果を上書きしないため）。
+    if (!try ctx.store.holdsDaemonLock(ctx.daemon_pid)) return error.DaemonLockLost;
     for (entries.values()) |entry| {
         if (entry.deleted) {
             try ctx.store.deleteSession(entry.row.session_id);

@@ -108,6 +108,7 @@ fn serve(init: std.process.Init) !u8 {
         .table = try context.ModelTable.parse(arena, @embedFile("models_json")),
         .config = &config,
         .prober = PlatformProber.prober(),
+        .daemon_pid = pid,
     };
 
     tick.tick(&ctx, nowMs(io)) catch {};
