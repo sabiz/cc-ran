@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
 
 namespace CcRan.Ui.Core;
 
@@ -13,11 +14,14 @@ public enum BannerKind { None, MonitorStopped, PluginMissing, ContractMismatch }
 /// <item>件数は <c>needs_permission</c>、<c>needs_input</c>、<c>error</c>、<c>done</c> の合計。<see cref="TopAttention"/> はそのうち最も重いもの。</item>
 /// <item>バナー：DB がない → 監視停止中とプラグイン未導入。daemon が止まっている → 監視停止中。Hook を受け取っていない → プラグイン未導入。契約の major が違う → バージョン不一致だけ（行は出さない）。</item>
 /// <item>読めなかったとき（<see cref="SnapshotKind.Unavailable"/>）は、前の表示を残して <see cref="LastError"/> に理由を出す。次に読めたら消す。</item>
+/// <item>「daemon を起動」（<see cref="StartDaemonCommand"/>）の失敗は <see cref="LastError"/> に出す。次の起動に成功するか、daemon が動いていると読めたら消す。読み取りのエラーとは別に持ち、読み取りのエラーを優先して出す。</item>
 /// <item>UI スレッドから呼ぶ（<see cref="Sessions"/> を変えるため）。</item>
 /// </list>
 /// </summary>
-public partial class SessionListViewModel(TimeProvider time) : ObservableObject
+public partial class SessionListViewModel(TimeProvider time, DaemonLauncher? launcher = null) : ObservableObject
 {
+    private RelayCommand? _startDaemonCommand;
+
     /// <summary>DB を読めなかったときの <see cref="LastError"/>。</summary>
     public const string ReadErrorMessage = "DB を読めません。次の読み取りでまた試します。";
 
@@ -67,6 +71,9 @@ public partial class SessionListViewModel(TimeProvider time) : ObservableObject
         SetProperty(ref _isEmpty, snapshot.Kind == SnapshotKind.Ok && rows.Count == 0, nameof(IsEmpty));
     }
 
+    /// <summary>「daemon を起動」。launcher がなければ実行できない。</summary>
+    public IRelayCommand StartDaemonCommand => _startDaemonCommand ??= new RelayCommand(StartDaemon, () => launcher is not null);
+
     /// <summary>各行の経過時間の表示を更新する。</summary>
     public void Tick()
     {
@@ -75,6 +82,8 @@ public partial class SessionListViewModel(TimeProvider time) : ObservableObject
             item.Refresh();
         }
     }
+
+    private void StartDaemon() => throw new NotImplementedException();
 
     /// <summary>トレイの件数に含める状態（spec §7.1）。</summary>
     private static bool IsCounted(Attention attention) =>
