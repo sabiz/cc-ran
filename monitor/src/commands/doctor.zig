@@ -10,7 +10,8 @@
 //!      - `（まだありません）`：ファイルがない。
 //!   3. `daemon: 動作中` または `daemon: 停止中（次の Hook で起動します）`（v_monitor.daemon_alive）。
 //!   4. `Hook の受信: ` の後に、次のどれか。
-//!      - `あり（最後: <UTC の ISO 8601、例 2027-01-15T08:00:00Z>）`：last_hook_at がある。
+//!      - `あり（最後: <現地時刻の ISO 8601、例 2027-01-15T17:00:00+09:00>）`：last_hook_at がある。
+//!        時差は platform.utcOffsetSeconds、文字列は time_text.formatIso。時差が得られなければ UTC（末尾 `Z`）。
 //!      - `あり（最後: daemon の処理待ち）`：hooks_seen は 1 だが、last_hook_at がまだない。
 //!      - `なし`：hooks_seen が 0、または DB がない。
 //!   5. `PATH: <見つけた cc-ran のパス>`、または `PATH: cc-ran が見つかりません。<置き場所> に置いて、PATH に追加してください。`
@@ -26,6 +27,7 @@ const paths = @import("../paths.zig");
 const platform = @import("../platform/platform.zig");
 const store_mod = @import("../store.zig");
 const Store = store_mod.Store;
+const time_text = @import("../time_text.zig");
 
 const busy_timeout_ms: i32 = 1_000;
 const exe_name = if (builtin.os.tag == .windows) "cc-ran.exe" else "cc-ran";
@@ -68,23 +70,6 @@ fn readMonitor(db_path: [:0]const u8) !store_mod.MonitorView {
     return store.monitorView();
 }
 
-/// UTC の ISO 8601（例 2027-01-15T08:00:00Z）。
-fn formatUtc(arena: std.mem.Allocator, ms: i64) ![]u8 {
-    const seconds: u64 = @intCast(@max(@divFloor(ms, 1000), 0));
-    const epoch_seconds: std.time.epoch.EpochSeconds = .{ .secs = seconds };
-    const year_day = epoch_seconds.getEpochDay().calculateYearDay();
-    const month_day = year_day.calculateMonthDay();
-    const day_seconds = epoch_seconds.getDaySeconds();
-    return std.fmt.allocPrint(arena, "{d:0>4}-{d:0>2}-{d:0>2}T{d:0>2}:{d:0>2}:{d:0>2}Z", .{
-        year_day.year,
-        month_day.month.numeric(),
-        month_day.day_index + 1,
-        day_seconds.getHoursIntoDay(),
-        day_seconds.getMinutesIntoHour(),
-        day_seconds.getSecondsIntoMinute(),
-    });
-}
-
 /// PATH の各ディレクトリから cc-ran を探す。最初に見つかったパス。
 fn findOnPath(io: std.Io, arena: std.mem.Allocator, env: *const std.process.Environ.Map) !?[]const u8 {
     const value = env.get("PATH") orelse return null;
@@ -121,7 +106,7 @@ fn diagnose(init: std.process.Init) !void {
     } else if (readMonitor(db_path)) |view| {
         try out.appendSlice(arena, if (view.daemon_alive) "daemon: 動作中\n" else "daemon: 停止中（次の Hook で起動します）\n");
         if (view.last_hook_at) |at| {
-            try out.print(arena, "Hook の受信: あり（最後: {s}）\n", .{try formatUtc(arena, at)});
+            try out.print(arena, "Hook の受信: あり（最後: {s}）\n", .{try time_text.formatIso(arena, at, platform.utcOffsetSeconds(at))});
         } else if (view.hooks_seen) {
             try out.appendSlice(arena, "Hook の受信: あり（最後: daemon の処理待ち）\n");
         } else {

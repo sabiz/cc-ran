@@ -160,3 +160,54 @@ pub fn writeText(io: std.Io, gpa: std.mem.Allocator, file: std.Io.File, text: []
         rest = rest[written..];
     }
 }
+
+const SystemTime = extern struct {
+    year: u16,
+    month: u16,
+    day_of_week: u16,
+    day: u16,
+    hour: u16,
+    minute: u16,
+    second: u16,
+    milliseconds: u16,
+};
+
+extern "kernel32" fn SystemTimeToTzSpecificLocalTime(time_zone: ?*const anyopaque, universal_time: *const SystemTime, local_time: *SystemTime) callconv(.winapi) std.os.windows.BOOL;
+
+/// 1970-01-01 からの日数（グレゴリオ暦。month は 1〜12）。
+fn daysFromCivil(year: i64, month: i64, day: i64) i64 {
+    const y = if (month <= 2) year - 1 else year;
+    const era = @divFloor(y, 400);
+    const year_of_era = y - era * 400;
+    const day_of_year = @divFloor(153 * @mod(month + 9, 12) + 2, 5) + day - 1;
+    const day_of_era = year_of_era * 365 + @divFloor(year_of_era, 4) - @divFloor(year_of_era, 100) + day_of_year;
+    return era * 146_097 + day_of_era - 719_468;
+}
+
+fn epochSecondsOf(time: SystemTime) i64 {
+    const days = daysFromCivil(time.year, time.month, time.day);
+    return days * 86_400 + @as(i64, time.hour) * 3_600 + @as(i64, time.minute) * 60 + time.second;
+}
+
+pub fn utcOffsetSeconds(ms: i64) ?i32 {
+    if (ms < 0) return null;
+    const utc_seconds = @divFloor(ms, 1000);
+    const epoch_seconds: std.time.epoch.EpochSeconds = .{ .secs = @intCast(utc_seconds) };
+    const year_day = epoch_seconds.getEpochDay().calculateYearDay();
+    const month_day = year_day.calculateMonthDay();
+    const day_seconds = epoch_seconds.getDaySeconds();
+    const utc: SystemTime = .{
+        .year = year_day.year,
+        .month = month_day.month.numeric(),
+        .day_of_week = 0, // 入力では使われない
+        .day = month_day.day_index + 1,
+        .hour = day_seconds.getHoursIntoDay(),
+        .minute = day_seconds.getMinutesIntoHour(),
+        .second = day_seconds.getSecondsIntoMinute(),
+        .milliseconds = 0,
+    };
+    var local: SystemTime = undefined;
+    // null：システムに設定されたタイムゾーン（その時点の夏時間も反映される）。
+    if (SystemTimeToTzSpecificLocalTime(null, &utc, &local) == .FALSE) return null;
+    return std.math.cast(i32, epochSecondsOf(local) - utc_seconds);
+}

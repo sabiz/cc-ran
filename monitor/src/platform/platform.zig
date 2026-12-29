@@ -45,3 +45,11 @@ pub fn spawnDetached(io: std.Io, gpa: std.mem.Allocator, argv: []const []const u
 pub fn writeText(io: std.Io, gpa: std.mem.Allocator, file: std.Io.File, text: []const u8) !void {
     return impl.writeText(io, gpa, file, text);
 }
+
+/// epoch ミリ秒 ms の時点での、この PC の現地時刻と UTC の差（秒。日本なら 32400）。
+/// - 夏時間のある地域では、その時点で夏時間かどうかを反映する。
+/// - Windows：`SystemTimeToTzSpecificLocalTime`（システムのタイムゾーン）。macOS：`localtime_r` の `tm_gmtoff`。
+/// - 得られなければ null（呼び出し側は UTC で表示する）。
+pub fn utcOffsetSeconds(ms: i64) ?i32 {
+    return impl.utcOffsetSeconds(ms);
+}

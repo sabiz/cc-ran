@@ -7,6 +7,7 @@
 //!   - コンテキスト：context_ratio × 100 を四捨五入した整数に `%`（例 `42%`）。context_ratio が null なら `-`。
 //!   - 推定欄：window_source が fallback なら ` 推定`、それ以外は空白 5 つ（列をそろえるため）。
 //! - セッションが 0 件なら `セッションなし`。
+//! - v_monitor.daemon_alive が 0 なら、最後に 1 行 `daemon: 停止中（表示は daemon が最後に処理した時点のものです。次の Hook で起動します）`。
 //! - 出力は platform.writeText で stdout に書く（Windows のコンソールでも日本語が文字化けしない）。
 //! - DB を読めなければ、理由を stderr（platform.writeText）に出して 1 を返す。
 
@@ -17,6 +18,7 @@ const platform = @import("../platform/platform.zig");
 const Store = @import("../store.zig").Store;
 
 const busy_timeout_ms: i32 = 1_000;
+const daemon_stopped = "daemon: 停止中（表示は daemon が最後に処理した時点のものです。次の Hook で起動します）\n";
 const no_data = "データなし（まだ Hook を受け取っていません。`cc-ran doctor` で導入の状態を確かめられます）\n";
 
 pub fn run(init: std.process.Init) u8 {
@@ -54,5 +56,7 @@ fn show(init: std.process.Init) !void {
         const estimated = if (view.window_source == .fallback) " 推定" else "     ";
         try out.print(arena, "{s:<16} {s:>4}{s}  {s}\n", .{ @tagName(view.attention), context, estimated, view.display_name });
     }
+    // daemon が止まっていると、一覧は最後に処理した時点のままになる。
+    if (!try store.daemonAlive()) try out.appendSlice(arena, daemon_stopped);
     try platform.writeText(io, arena, stdout, out.items);
 }

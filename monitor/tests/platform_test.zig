@@ -182,3 +182,34 @@ test "platform.processStart: zero, negative and out-of-range pids are null" {
 comptime {
     std.testing.refAllDecls(platform);
 }
+
+// ---------------------------------------------------------------------------
+// utcOffsetSeconds
+// ---------------------------------------------------------------------------
+
+extern "kernel32" fn GetSystemTimeAsFileTime(file_time: *std.os.windows.FILETIME) callconv(.winapi) void;
+extern "kernel32" fn FileTimeToLocalFileTime(file_time: *const std.os.windows.FILETIME, local_file_time: *std.os.windows.FILETIME) callconv(.winapi) std.os.windows.BOOL;
+
+fn fileTimeValue(file_time: std.os.windows.FILETIME) i64 {
+    return @intCast((@as(u64, file_time.dwHighDateTime) << 32) | file_time.dwLowDateTime);
+}
+
+/// 1601-01-01 から 1970-01-01 までの 100ns の数。
+const filetime_unix_epoch: i64 = 116_444_736_000_000_000;
+
+test "platform.utcOffsetSeconds: now gives an offset within 14 hours, in 15 minute steps" {
+    const offset = platform.utcOffsetSeconds(std.Io.Clock.real.now(std.testing.io).toMilliseconds()) orelse return error.TestUnexpectedResult;
+    try std.testing.expect(offset >= -14 * 3_600 and offset <= 14 * 3_600);
+    try std.testing.expectEqual(@as(i32, 0), @rem(offset, 15 * 60));
+}
+
+test "platform.utcOffsetSeconds: on Windows, now matches FileTimeToLocalFileTime" {
+    if (!is_windows) return error.SkipZigTest;
+    var utc: std.os.windows.FILETIME = undefined;
+    GetSystemTimeAsFileTime(&utc);
+    var local: std.os.windows.FILETIME = undefined;
+    if (FileTimeToLocalFileTime(&utc, &local) == .FALSE) return error.TestUnexpectedResult;
+    const expected: i32 = @intCast(@divTrunc(fileTimeValue(local) - fileTimeValue(utc), 10_000_000));
+    const ms = @divTrunc(fileTimeValue(utc) - filetime_unix_epoch, 10_000);
+    try std.testing.expectEqual(@as(?i32, expected), platform.utcOffsetSeconds(ms));
+}

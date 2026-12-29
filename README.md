@@ -83,6 +83,26 @@ pkill -f "cc-ran daemon"
 
 止めた後に `cc-ran doctor` を実行して、`daemon: 停止中` になっていることを確かめます（止めてから 10 秒ほどで、停止中と表示されます）。
 
+### 設定（任意）
+
+データのディレクトリ（Windows は `%LOCALAPPDATA%\cc-ran\`、macOS は `~/Library/Application Support/cc-ran/`）に `config.json` を置くと、次の値を変えられます。どの項目も省略でき、ファイルがなければすべて既定値です。
+
+```json
+{
+  "thresholds": { "warn": 0.70, "critical": 0.90 },
+  "models": { "claude-opus-4-6": 1000000 },
+  "endedGraceSeconds": 300
+}
+```
+
+| 項目 | 意味 | 範囲（外れたら既定値） |
+|---|---|---|
+| `thresholds.warn`、`thresholds.critical` | コンテキストの使用率がこの割合以上になったら、警告（warn）と危険（critical）にする | 0 より大きく 1 以下。`warn` が `critical` より大きければ両方とも既定値 |
+| `models` | モデル ID ごとのコンテキストウィンドウのトークン数。組み込みの表より優先する | — |
+| `endedGraceSeconds` | 終わったセッションを一覧に残しておく秒数 | 0〜86400 |
+
+読めない JSON は、すべての項目を既定値にします。`config.json` を読むのは daemon が起動したときだけなので、変えた後は上の手順で daemon を止めます（次の Hook で、新しい設定で起動します）。詳しくは spec の §5.1 を見てください。
+
 ### 更新
 
 1. Claude Code のセッションが作業していないとき（作業中だと、Hook がすぐに daemon を起動し直します）に、上の手順で daemon を止めます。
@@ -109,10 +129,13 @@ git push origin monitor/v0.1.0
 
 ## ビルドとテスト
 
+ビルドした実行ファイルは `monitor/zig-out/bin/` にできます。手元でビルドしたものを使うときは、`-Doptimize=ReleaseSafe` でビルドしてから、インストールの手順 1 の場所に置きます。
+
 ```sh
 # monitor
 cd monitor
-zig build
+zig build                                    # Debug ビルド（開発用。遅く、サイズも大きい）
+zig build -Doptimize=ReleaseSafe             # 普段使う cc-ran はこちら（Release の zip と同じ）
 zig build test
 zig build -Dtarget=aarch64-macos
 

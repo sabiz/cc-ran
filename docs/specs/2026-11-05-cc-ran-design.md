@@ -98,8 +98,8 @@ cc-ran/
 |---|---|---|
 | `cc-ran hook` | Claude Code の Hook から呼ばれます。stdin の JSON から許可された項目だけを `events` に INSERT し、exit 0 で終わります。 | 一瞬（目標は 50ms 未満） |
 | `cc-ran daemon` | `events`、`~/.claude/sessions/*.json`、transcript のメタデータを集約して `sessions` を更新します。生存確認、単一起動の保証、チェックポイント、古いイベントの削除も担当します。 | 常駐 |
-| `cc-ran status` | 現在のセッション一覧をテキストで表示します。 | 一瞬 |
-| `cc-ran doctor` | PATH、DB への書き込み可否、daemon の生存、Hook の受信実績を確認して表示します。何も修正しません。 | 一瞬 |
+| `cc-ran status` | 現在のセッション一覧をテキストで表示します。daemon が止まっていれば、表示が古いかもしれないことを最後の行で知らせます。 | 一瞬 |
+| `cc-ran doctor` | PATH、DB への書き込み可否、daemon の生存、Hook の受信実績（最後に受け取った時刻は、この PC の現地時刻で時差つき）を確認して表示します。何も修正しません。 | 一瞬 |
 | `cc-ran-ui` | トレイアイコンに要対応の件数を出し、一覧ウィンドウで `v_sessions` を表示します。DB は読み取り専用で開きます。 | 常駐 |
 
 - 監視側は 1 つの Zig バイナリ（`cc-ran`）で、サブコマンドで役割を切り替えます。

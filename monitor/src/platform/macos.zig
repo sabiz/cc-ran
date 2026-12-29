@@ -66,3 +66,31 @@ pub fn writeText(io: std.Io, gpa: std.mem.Allocator, file: std.Io.File, text: []
     _ = gpa;
     return file.writeStreamingAll(io, text);
 }
+
+/// macOS の struct tm（tm_gmtoff と tm_zone を持つ）。
+const Tm = extern struct {
+    tm_sec: c_int,
+    tm_min: c_int,
+    tm_hour: c_int,
+    tm_mday: c_int,
+    tm_mon: c_int,
+    tm_year: c_int,
+    tm_wday: c_int,
+    tm_yday: c_int,
+    tm_isdst: c_int,
+    tm_gmtoff: c_long,
+    tm_zone: ?[*:0]const u8,
+};
+
+extern "c" fn tzset() void;
+extern "c" fn localtime_r(clock: *const std.c.time_t, result: *Tm) ?*Tm;
+
+pub fn utcOffsetSeconds(ms: i64) ?i32 {
+    if (ms < 0) return null;
+    const clock = std.math.cast(std.c.time_t, @divFloor(ms, 1000)) orelse return null;
+    // localtime_r は TZ の設定を読み直さないことがあるので、先に読ませる。
+    tzset();
+    var tm: Tm = undefined;
+    if (localtime_r(&clock, &tm) == null) return null;
+    return std.math.cast(i32, tm.tm_gmtoff);
+}

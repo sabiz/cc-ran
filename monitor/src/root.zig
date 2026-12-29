@@ -9,6 +9,7 @@ pub const hook_input = @import("hook_input.zig");
 pub const session_file = @import("sources/session_file.zig");
 pub const transcript = @import("sources/transcript.zig");
 pub const paths = @import("paths.zig");
+pub const time_text = @import("time_text.zig");
 pub const platform = @import("platform/platform.zig");
 pub const store = @import("store.zig");
 pub const tick = @import("daemon/tick.zig");

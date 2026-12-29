@@ -174,6 +174,42 @@ test "cli status: no sessions prints セッションなし" {
     try std.testing.expectEqualStrings("セッションなし\n", r.stdout);
 }
 
+/// daemon が止まっているときに status の最後に出す行（spec §1.4）。
+const daemon_stopped_hint = "daemon: 停止中（表示は daemon が最後に処理した時点のものです。次の Hook で起動します）";
+
+test "cli status: a stopped daemon is pointed out after the sessions" {
+    const f = try Fixture.init(.{});
+    defer f.deinit();
+    try putSessions(f, &.{session("s-a", "alpha", 0, .working)});
+    try sql(f, "UPDATE monitor_state SET daemon_heartbeat_at = 1000");
+
+    const r = try f.runCli(&.{"status"}, null);
+    try std.testing.expectEqual(@as(?u8, 0), r.exit_code);
+    const a = f.arena();
+    const got = try lines(a, r.stdout);
+    try std.testing.expectEqual(@as(usize, 2), got.len);
+    try std.testing.expectEqualStrings(try statusLine(a, "working", "-", false, "alpha"), got[0]);
+    try std.testing.expectEqualStrings(daemon_stopped_hint, got[1]);
+}
+
+test "cli status: a daemon that never ran is pointed out even with no sessions" {
+    const f = try Fixture.init(.{});
+    defer f.deinit();
+    try sql(f, "UPDATE monitor_state SET daemon_heartbeat_at = NULL");
+    const r = try f.runCli(&.{"status"}, null);
+    try std.testing.expectEqual(@as(?u8, 0), r.exit_code);
+    try std.testing.expectEqualStrings("セッションなし\n" ++ daemon_stopped_hint ++ "\n", r.stdout);
+}
+
+test "cli status: a running daemon adds no line" {
+    const f = try Fixture.init(.{});
+    defer f.deinit();
+    try putSessions(f, &.{session("s-a", "alpha", 0, .working)});
+    const r = try f.runCli(&.{"status"}, null);
+    try std.testing.expectEqual(@as(usize, 1), (try lines(f.arena(), r.stdout)).len);
+    try expectNotContains(r.stdout, "daemon");
+}
+
 test "cli status: without a database it says データなし, exits 0 and creates nothing" {
     const f = try Fixture.init(.{ .suppress_daemon = false });
     defer f.deinit();
@@ -217,7 +253,10 @@ test "cli doctor: a healthy setup shows the data dir, a writable DB, the daemon,
     try expectContains(r.stdout, try std.fmt.allocPrint(a, "データディレクトリ: {s}\n", .{f.home}));
     try expectContains(r.stdout, try std.fmt.allocPrint(a, "DB: {s}（書き込み可）\n", .{f.db_path}));
     try expectContains(r.stdout, "daemon: 動作中\n");
-    try expectContains(r.stdout, "Hook の受信: あり（最後: 2027-01-15T08:00:00Z）\n");
+    // 現地時刻で、時差つき（spec §1.4）。CI の UTC の PC では +00:00 になる。
+    const shown = try cc_ran.time_text.formatIso(a, last_hook_ms, cc_ran.platform.utcOffsetSeconds(last_hook_ms));
+    try expectContains(r.stdout, try std.fmt.allocPrint(a, "Hook の受信: あり（最後: {s}）\n", .{shown}));
+    try expectNotContains(r.stdout, "Z）");
     try expectContains(r.stdout, try std.fmt.allocPrint(a, "PATH: {s}\n", .{bin.exe}));
     try expectNotContains(r.stdout, "/plugin install");
     try expectNotContains(r.stdout, "見つかりません");

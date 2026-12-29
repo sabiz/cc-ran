@@ -494,6 +494,14 @@ pub const Store = struct {
         };
     }
 
+    /// v_monitor の daemon_alive だけを読む（公開 VIEW だけを読む `cc-ran status` 用。spec §5.2）。read_only の接続でも使える。
+    pub fn daemonAlive(self: *Store) !bool {
+        var stmt = try Stmt.prepare(self.db, "SELECT daemon_alive FROM v_monitor");
+        defer stmt.deinit();
+        if (!try stmt.step()) return error.SqliteFailed;
+        return stmt.int(0) == 1;
+    }
+
     /// BEGIN IMMEDIATE。ロックが取れなければ error.Busy。
     pub fn begin(self: *Store) !void {
         try self.exec("BEGIN IMMEDIATE");

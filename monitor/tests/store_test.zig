@@ -959,6 +959,24 @@ test "store.monitorView: a fresh database has no daemon, no hooks and no last ho
     try std.testing.expectEqual(@as(?i64, null), view.last_hook_at);
 }
 
+test "store.daemonAlive: follows the heartbeat on a read_only connection" {
+    var t = try TestDb.init(null);
+    defer t.deinit();
+    var writer = try t.openReady();
+    defer writer.close();
+    var reader = try t.open(.read_only);
+    defer reader.close();
+    try std.testing.expect(!try reader.daemonAlive());
+
+    const now = realNow();
+    try std.testing.expect(try writer.tryAcquireDaemonLock(4242, null, now));
+    try std.testing.expect(try reader.daemonAlive());
+
+    // heartbeat が daemon_stale_ms（10 秒）より古くなると、止まっているとみなす。
+    try std.testing.expect(try writer.heartbeat(4242, now - 60_000));
+    try std.testing.expect(!try reader.daemonAlive());
+}
+
 test "store.monitorView: follows the heartbeat, hooks_seen and last_hook_at" {
     var t = try TestDb.init(null);
     defer t.deinit();
