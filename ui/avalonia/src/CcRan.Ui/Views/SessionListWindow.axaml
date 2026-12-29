@@ -6,6 +6,28 @@
         x:DataType="core:SessionListViewModel"
         Title="cc-ran"
         Width="560" Height="640" MinWidth="360" MinHeight="240">
+  <Window.Resources>
+    <!-- バナーとエラーの色はテーマごとに変える（ダークでも読めるように。コントラスト比 4.5 以上）。 -->
+    <ResourceDictionary>
+      <ResourceDictionary.ThemeDictionaries>
+        <ResourceDictionary x:Key="Light">
+          <SolidColorBrush x:Key="BannerBackground" Color="#FFF3E0" />
+          <SolidColorBrush x:Key="BannerBorder" Color="#FFB74D" />
+          <SolidColorBrush x:Key="BannerForeground" Color="#3E2723" />
+          <SolidColorBrush x:Key="BannerSecondaryForeground" Color="#5D4037" />
+          <SolidColorBrush x:Key="ErrorForeground" Color="#C62828" />
+        </ResourceDictionary>
+        <ResourceDictionary x:Key="Dark">
+          <SolidColorBrush x:Key="BannerBackground" Color="#3B2A12" />
+          <SolidColorBrush x:Key="BannerBorder" Color="#8D6E3F" />
+          <SolidColorBrush x:Key="BannerForeground" Color="#FFE0B2" />
+          <SolidColorBrush x:Key="BannerSecondaryForeground" Color="#E6CBA8" />
+          <SolidColorBrush x:Key="ErrorForeground" Color="#FF8A80" />
+        </ResourceDictionary>
+      </ResourceDictionary.ThemeDictionaries>
+    </ResourceDictionary>
+  </Window.Resources>
+
   <Window.Styles>
     <!-- 状態の色。色だけに頼らず、記号（AttentionIcon）と文字（AttentionLabel）でも区別する。 -->
     <Style Selector="TextBlock.attention-needs-permission"><Setter Property="Foreground" Value="#C62828" /></Style>
@@ -25,18 +47,27 @@
     <Style Selector="Border.banner">
       <Setter Property="Padding" Value="10,8" />
       <Setter Property="CornerRadius" Value="4" />
-      <Setter Property="Background" Value="#FFF3E0" />
+      <Setter Property="Background" Value="{DynamicResource BannerBackground}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource BannerBorder}" />
+      <Setter Property="BorderThickness" Value="1" />
     </Style>
     <Style Selector="TextBlock.secondary">
       <Setter Property="Foreground" Value="#757575" />
       <Setter Property="FontSize" Value="12" />
+    </Style>
+    <!-- バナーの中の文字（secondary より後に置いて、色を上書きする）。 -->
+    <Style Selector=":is(TextBlock).banner-text">
+      <Setter Property="Foreground" Value="{DynamicResource BannerForeground}" />
+    </Style>
+    <Style Selector=":is(TextBlock).banner-text.secondary">
+      <Setter Property="Foreground" Value="{DynamicResource BannerSecondaryForeground}" />
     </Style>
   </Window.Styles>
 
   <DockPanel>
     <StackPanel DockPanel.Dock="Top" Margin="8,8,8,0" Spacing="6">
       <Border x:Name="ContractMismatchBanner" Classes="banner" IsVisible="{Binding ShowContractMismatch}">
-        <TextBlock TextWrapping="Wrap"
+        <TextBlock Classes="banner-text" TextWrapping="Wrap"
                    Text="バージョン不一致：監視側（cc-ran）と UI（cc-ran-ui）の版が合いません。両方を同じリリースにそろえてください。" />
       </Border>
 
@@ -44,21 +75,21 @@
         <DockPanel>
           <Button x:Name="StartDaemonButton" DockPanel.Dock="Right" Margin="8,0,0,0" VerticalAlignment="Center"
                   Content="daemon を起動" Command="{Binding StartDaemonCommand}" />
-          <TextBlock TextWrapping="Wrap" VerticalAlignment="Center"
+          <TextBlock Classes="banner-text" TextWrapping="Wrap" VerticalAlignment="Center"
                      Text="監視停止中：daemon が動いていないので、表示が古いかもしれません。次の Hook で起動します。" />
         </DockPanel>
       </Border>
 
       <Border x:Name="PluginMissingBanner" Classes="banner" IsVisible="{Binding ShowPluginMissing}">
         <StackPanel Spacing="2">
-          <TextBlock TextWrapping="Wrap" Text="プラグイン未導入：まだ Hook を受け取っていません。Claude Code で次の 2 つを実行してください。" />
-          <SelectableTextBlock FontFamily="Consolas,Menlo,monospace" Text="/plugin marketplace add sabiz/cc-ran" />
-          <SelectableTextBlock FontFamily="Consolas,Menlo,monospace" Text="/plugin install cc-ran@cc-ran" />
-          <TextBlock TextWrapping="Wrap" Classes="secondary" Text="導入の状態は、ターミナルで cc-ran doctor を実行すると確かめられます。" />
+          <TextBlock Classes="banner-text" TextWrapping="Wrap" Text="プラグイン未導入：まだ Hook を受け取っていません。Claude Code で次の 2 つを実行してください。" />
+          <SelectableTextBlock Classes="banner-text" FontFamily="Consolas,Menlo,monospace" Text="/plugin marketplace add sabiz/cc-ran" />
+          <SelectableTextBlock Classes="banner-text" FontFamily="Consolas,Menlo,monospace" Text="/plugin install cc-ran@cc-ran" />
+          <TextBlock TextWrapping="Wrap" Classes="banner-text secondary" Text="導入の状態は、ターミナルで cc-ran doctor を実行すると確かめられます。" />
         </StackPanel>
       </Border>
 
-      <TextBlock x:Name="ErrorText" TextWrapping="Wrap" Foreground="#C62828"
+      <TextBlock x:Name="ErrorText" TextWrapping="Wrap" Foreground="{DynamicResource ErrorForeground}"
                  IsVisible="{Binding HasError}" Text="{Binding LastError}" />
     </StackPanel>
 
