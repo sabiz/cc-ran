@@ -120,7 +120,7 @@ cc-ran/
 | ソース | 取れるもの | 位置づけ |
 |---|---|---|
 | **Hooks**（公式） | 状態の遷移（承認待ち、入力待ち、完了、エラー、作業中）、`session_id`、`cwd`、`transcript_path`、`model`（SessionStart のとき） | 状態判定の主軸 |
-| **`~/.claude/sessions/<pid>.json`**（**非公開**の内部ファイル） | セッションの存在、`sessionId`、`name`、`cwd`、`kind`（`interactive` / `bg`）、`status`（`busy` / `idle`）、`pid`、`procStart` | 存在確認、名前、Hook が来ていないときの代替。**形式が変わる前提で adapter に隔離**し、未知のフィールドや欠けたフィールドがあっても動くようにします。 |
+| **`~/.claude/sessions/<pid>.json`**（**非公開**の内部ファイル） | セッションの存在、`sessionId`、`name`、`cwd`、`kind`（`interactive` / `bg`）、`status`（`busy` / `idle` / `waiting`）、`pid`、`procStart` | 存在確認、名前、Hook が来ていないときの代替。**形式が変わる前提で adapter に隔離**し、未知のフィールドや欠けたフィールドがあっても動くようにします。 |
 | **transcript（`.jsonl`）の末尾** | 最後の assistant メッセージの `message.model` と `message.usage` | コンテキスト使用率 |
 
 - `~/.claude/sessions/*.key` ファイルは**読みません**。
@@ -170,14 +170,19 @@ cc-ran/
 
 - `needs_*` と `error` は、**それを起こしたのと同じエージェントの作業イベントか、メインの `Stop` が来たら解除**します。起こしたエージェントは `sessions.attention_agent_id` に記録します（NULL はメイン）。
   - 許可した場合は `PostToolUse` が来て `working` に戻ります。
-  - 拒否した場合は、次の `PreToolUse` か `Stop` が来て解除されます。
+  - 拒否した場合（「No」）と、ダイアログを Esc で閉じた場合は、**Hook が 1 つも来ません**（E2E で確認）。セッションファイルによる補正（下記）で `idle` に戻します。
+  - **サブエージェントが起こした `needs_permission` は、メインの `Stop` と `UserPromptSubmit` では解除しません。** 親のエージェントは、バックグラウンドのサブエージェントを起動した直後にターンを終えます。また、サブエージェントが終わると、Claude Code が自動で短いターン（`UserPromptSubmit` → `Stop`）を始めます。どちらも、別のサブエージェントのダイアログが残っている間に起きます（E2E で確認）。`needs_input` と `error` は、これまでどおりメインの `Stop` で解除します。
   - サブエージェントが起こした場合は、そのサブエージェントの `SubagentStop` でも解除します。
   - **別のエージェントの作業イベントでは解除しません。** 並列のサブエージェントが動き続けていると、承認待ちが数秒で消えてしまうためです。
 - `done` は**次の `UserPromptSubmit` が来るまで維持**します。`Notification(idle_prompt)` が来ても、サブエージェントの作業イベントや `SubagentStop` が来ても `done` のままです。Claude Code の内部エージェントの `SubagentStop` は、`SubagentStart` なしで `Stop` の後に届きます（実際に観測しました）。`done` の間に `needs_*` や `error` が起きたら、そちらに移ります。
 - `SessionStart` の `source` が `compact` のときは状態を変えません。作業の途中でも発火するためです。それ以外の `source` では、`ended` のセッションも含めて `idle` にします（`--resume` で同じ `session_id` が戻ってきた場合）。
 - 知らない `notification_type` と、状態に関係しない `notification_type`（`idle_prompt`、`auth_success` など）では、状態を変えません。
 - **Hook のイベントがまだ 1 件もない**セッションは、セッションファイルの値で代用します（`busy` → `working`、`idle` → `idle`）。
-- **`Stop` はユーザーの中断（Esc）では発火しません。** そのため、`working` のセッションでセッションファイルの `status` が `idle` になり、`statusUpdatedAt` が `attention_since` より新しく、その状態が 3 秒続いたら、`idle` に補正します。この補正は daemon が行います。`needs_*` にも同じ補正が必要かどうかは、承認ダイアログの表示中の `status` を E2E で確かめてから決めます。
+- **セッションファイルの `status` による補正**（daemon が tick ごとに行います）。`status` は、作業中は `busy`、どれかのダイアログ（承認、質問）が出ている間は `waiting`、それ以外は `idle` です。`waiting` は、親のエージェントがターンを終えた後も、サブエージェントのダイアログが残っている間は続きます（E2E で確認）。
+  - **中断**：`Stop` はユーザーの中断（Esc）では発火しません。`working` のセッションで、`status` が `idle`、`statusUpdatedAt` が `attention_since` より新しく、そこから 3 秒たったら、`idle`（`attention_since = statusUpdatedAt`）にします。
+  - **閉じたダイアログ**：`needs_permission` のセッションにも、中断と同じ条件で同じ補正をします（拒否や Esc では Hook が来ないため）。ダイアログが出ている間の `status` は `waiting` なので、放置しているダイアログを解除することはありません。`needs_input` は、ダイアログなしで起きることもある（`agent_needs_input`）ため、補正しません。
+  - **残っているダイアログ**：`status` が `waiting` になってから 3 秒たっていて（`now - statusUpdatedAt >= 3000`）、状態が `working`、`done`、`idle` のどれかなら、`needs_permission`（`attention_since = statusUpdatedAt`、`attention_agent_id = NULL`）にします。並列のサブエージェントで、片方に答えた後や、自動のターンの後に、もう片方のダイアログが残っている場合のためです。`attention_since` の条件は付けません（`waiting` は、その後のイベントより前から続いているため）。戻した `needs_permission` はエージェントを持たないので、メインのエージェントの作業イベント、`Stop`、`UserPromptSubmit`（サブエージェントが終わった後の自動のターンを含む）、または上の「閉じたダイアログ」の補正で解除されます。
+  - 質問のダイアログ（elicitation）でも `status` は `waiting` になると考えられます。その場合も `needs_permission` になります（§13）。
 - `ended` になったセッションは、猶予時間（§9）を過ぎたら daemon が `sessions` から行を削除します。VIEW に時刻の絞り込みは入れません。
 - **イベントの順序**は `events.seq`（AUTOINCREMENT）で決め、`received_at` は補助に使います。Hook は同期で実行します（`async` は使いません）。
 - reducer の入出力は「現在の状態とイベント 1 件を受け取り、次の状態を返す」形にし、I/O を持ちません。
@@ -548,5 +553,6 @@ cc-ran は Claude Code の設定ファイルを書き換えません。プラグ
 | Opus/Sonnet 4.6 の `[1m]` | 使用量が 200K を超えるまで区別できません | config で上書きできるようにします。 |
 | Hook のイベント名や `notification_type` の追加・変更 | 将来変わる可能性があります | 未知の値は無視し、作業系として扱いません。 |
 | プラグインを後から無効にした場合 | `hooks_seen` は 1 のまま戻らないため、「プラグイン未導入」の案内は出ません | v1 では許容します。`cc-ran doctor` で最後に Hook を受け取った時刻を表示します。 |
-| 複数のエージェントが同時に承認待ちになった場合 | `attention_agent_id` は 1 つだけなので、片方の解決で解除されます | v1 では許容します。もう片方は、次の `PermissionRequest` か `Notification(permission_prompt)`（約 6 秒後）で戻ります。 |
+| 複数のエージェントが同時に承認待ちになった場合 | `attention_agent_id` は 1 つだけなので、片方の解決で解除されます | セッションファイルが `waiting` のままなら、次の tick（最大 2 秒）で `needs_permission` に戻します（§3.2）。 |
+| セッションファイルの `waiting` | 非公開の値です。質問のダイアログでも `waiting` になると考えられます | 質問のダイアログが残っている場合も `needs_permission` と表示します（`needs_input` より 1 段重く見えるだけ）。v1 では許容します。 |
 | `Stop` の後のバックグラウンド作業 | `Stop` の `background_tasks` が空でなくても `done` と表示します | v1 では許容します（将来の候補）。 |

@@ -30,6 +30,7 @@ const Case = struct {
 const cases = [_]Case{
     .{ .fixture = "interactive-busy", .expected = common(.interactive, .busy, "demo-session") },
     .{ .fixture = "interactive-idle", .expected = common(.interactive, .idle, "demo-session") },
+    .{ .fixture = "interactive-waiting", .expected = common(.interactive, .waiting, "demo-session") },
     .{ .fixture = "bg-idle", .expected = common(.bg, .idle, "demo-session") },
     .{ .fixture = "no-name", .expected = common(.interactive, .busy, null) },
     .{ .fixture = "unknown-fields", .expected = common(.unknown, .unknown, "demo-session") },

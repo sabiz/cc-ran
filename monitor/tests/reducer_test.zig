@@ -70,7 +70,7 @@ const scenario_names = [_][]const u8{
     "parallel-subagent-keeps-permission",
     "main-permission-ignores-subagent",
     "subagent-stop-clears-own-permission",
-    "main-stop-clears-subagent-permission",
+    "main-stop-keeps-subagent-permission",
     "second-agent-permission-keeps-first",
     "permission-overrides-input",
     "done-survives-internal-agent",
@@ -114,8 +114,8 @@ test "apply scenario:main-permission-ignores-subagent" {
 test "apply scenario:subagent-stop-clears-own-permission" {
     try runScenario("subagent-stop-clears-own-permission");
 }
-test "apply scenario:main-stop-clears-subagent-permission" {
-    try runScenario("main-stop-clears-subagent-permission");
+test "apply scenario:main-stop-keeps-subagent-permission" {
+    try runScenario("main-stop-keeps-subagent-permission");
 }
 test "apply scenario:second-agent-permission-keeps-first" {
     try runScenario("second-agent-permission-keeps-first");
@@ -386,8 +386,6 @@ test "apply:agent ids are compared by content, not by address" {
 test "apply:moving out of a wait forgets its agent" {
     const start: AttentionState = .{ .attention = .needs_permission, .since = start_time, .agent_id = agent_1 };
     const cases = [_]struct { event: model.EventRow, next: Attention }{
-        .{ .event = named("UserPromptSubmit"), .next = .working },
-        .{ .event = named("Stop"), .next = .done },
         .{ .event = notification("agent_completed"), .next = .done },
         .{ .event = by(agent_1, notification("agent_completed")), .next = .done },
         .{ .event = named("SessionEnd"), .next = .ended },
@@ -448,6 +446,28 @@ test "apply:a different wait replaces the agent" {
     try expectApply(start, notification("elicitation_dialog"), .{ .attention = .needs_input, .since = event_time });
     try expectApply(start, by(agent_2, notification("elicitation_dialog")), .{ .attention = .needs_input, .since = event_time, .agent_id = agent_2 });
     try expectApply(start, by(agent_2, named("StopFailure")), .{ .attention = .@"error", .since = event_time, .agent_id = agent_2 });
+}
+
+test "apply:a subagent's permission wait survives the main Stop and a new prompt" {
+    // 親はバックグラウンドのサブエージェントを起動した直後に Stop し、サブエージェントが終わると
+    // Claude Code が自動で短いターン（UserPromptSubmit → Stop）を始める。どちらもダイアログが残っている間に起きる。
+    const start: AttentionState = .{ .attention = .needs_permission, .since = start_time, .agent_id = agent_1 };
+    try expectApply(start, named("Stop"), start);
+    try expectApply(start, named("UserPromptSubmit"), start);
+}
+
+test "apply:the main Stop and a new prompt still clear the main agent's permission wait" {
+    const start: AttentionState = .{ .attention = .needs_permission, .since = start_time };
+    try expectApply(start, named("Stop"), .{ .attention = .done, .since = event_time });
+    try expectApply(start, named("UserPromptSubmit"), .{ .attention = .working, .since = event_time });
+}
+
+test "apply:the main Stop and a new prompt still clear a subagent's question or error" {
+    for ([_]Attention{ .needs_input, .@"error" }) |attention| {
+        const start: AttentionState = .{ .attention = attention, .since = start_time, .agent_id = agent_1 };
+        try expectApply(start, named("Stop"), .{ .attention = .done, .since = event_time });
+        try expectApply(start, named("UserPromptSubmit"), .{ .attention = .working, .since = event_time });
+    }
 }
 
 test "apply:events that change nothing keep the agent" {
@@ -524,16 +544,86 @@ test "reconcile: busy, unknown and missing status change nothing" {
     try expectState(state, reducer.reconcile(state, .idle, null, 9000));
 }
 
-test "reconcile: only working is corrected" {
-    for ([_]Attention{ .needs_permission, .needs_input, .@"error", .done, .idle, .ended }) |attention| {
+test "reconcile: an idle file corrects only working and needs_permission" {
+    for ([_]Attention{ .needs_input, .@"error", .done, .idle, .ended }) |attention| {
         const state: AttentionState = .{ .attention = attention, .since = 1000 };
         try expectState(state, reducer.reconcile(state, .idle, 2000, 9000));
     }
 }
 
-test "reconcile: a wait keeps its agent" {
-    const state: AttentionState = .{ .attention = .needs_permission, .since = 1000, .agent_id = agent_1 };
+test "reconcile: a question keeps its agent when the file is idle" {
+    const state: AttentionState = .{ .attention = .needs_input, .since = 1000, .agent_id = agent_1 };
     try expectState(state, reducer.reconcile(state, .idle, 2000, 9000));
+}
+
+// 拒否や Esc で閉じたダイアログ（Hook が来ない）。
+
+test "reconcile: a closed permission dialog becomes idle" {
+    const state: AttentionState = .{ .attention = .needs_permission, .since = 1000 };
+    try expectState(.{ .attention = .idle, .since = 2000 }, reducer.reconcile(state, .idle, 2000, 5000));
+}
+
+test "reconcile: a closed subagent dialog becomes idle and forgets its agent" {
+    const state: AttentionState = .{ .attention = .needs_permission, .since = 1000, .agent_id = agent_1 };
+    try expectState(.{ .attention = .idle, .since = 2000 }, reducer.reconcile(state, .idle, 2000, 5000));
+}
+
+test "reconcile: a closed dialog needs three seconds" {
+    const state: AttentionState = .{ .attention = .needs_permission, .since = 1000 };
+    try expectState(state, reducer.reconcile(state, .idle, 2000, 4999));
+}
+
+test "reconcile: a closed dialog needs a status newer than the wait" {
+    const state: AttentionState = .{ .attention = .needs_permission, .since = 1000 };
+    try expectState(state, reducer.reconcile(state, .idle, 1000, 9000));
+    try expectState(state, reducer.reconcile(state, .idle, 999, 9000));
+}
+
+test "reconcile: busy, unknown and missing status keep a permission wait" {
+    const state: AttentionState = .{ .attention = .needs_permission, .since = 1000, .agent_id = agent_1 };
+    try expectState(state, reducer.reconcile(state, .busy, 2000, 9000));
+    try expectState(state, reducer.reconcile(state, .unknown, 2000, 9000));
+    try expectState(state, reducer.reconcile(state, .idle, null, 9000));
+}
+
+// 残っているダイアログ（status が waiting）。
+
+test "reconcile: a waiting file brings back the permission wait" {
+    for ([_]Attention{ .working, .done, .idle }) |attention| {
+        const state: AttentionState = .{ .attention = attention, .since = 1000 };
+        try expectState(.{ .attention = .needs_permission, .since = 2000 }, reducer.reconcile(state, .waiting, 2000, 5000));
+    }
+}
+
+test "reconcile: waiting counts from the status time, even when the state is newer" {
+    // 片方のダイアログに答えた後の自動のターンで done になったが、もう片方のダイアログは前から出ている。
+    const state: AttentionState = .{ .attention = .done, .since = 9000 };
+    try expectState(.{ .attention = .needs_permission, .since = 2000 }, reducer.reconcile(state, .waiting, 2000, 9100));
+}
+
+test "reconcile: waiting needs three seconds" {
+    const state: AttentionState = .{ .attention = .working, .since = 1000 };
+    try expectState(state, reducer.reconcile(state, .waiting, 2000, 4999));
+    try expectState(.{ .attention = .needs_permission, .since = 2000 }, reducer.reconcile(state, .waiting, 2000, 5000));
+}
+
+test "reconcile: waiting from the future or without a time is not enough" {
+    const state: AttentionState = .{ .attention = .working, .since = 1000 };
+    try expectState(state, reducer.reconcile(state, .waiting, 9000, 2000));
+    try expectState(state, reducer.reconcile(state, .waiting, null, 9000));
+}
+
+test "reconcile: waiting leaves waits, errors and ended alone" {
+    const states = [_]AttentionState{
+        .{ .attention = .needs_permission, .since = 1000, .agent_id = agent_1 },
+        .{ .attention = .needs_permission, .since = 1000 },
+        .{ .attention = .needs_input, .since = 1000, .agent_id = agent_2 },
+        .{ .attention = .@"error", .since = 1000 },
+        .{ .attention = .ended, .since = 1000 },
+    };
+    for (states) |state| {
+        try expectState(state, reducer.reconcile(state, .waiting, 2000, 9000));
+    }
 }
 
 comptime {

@@ -6,7 +6,8 @@ pub const WindowSource = enum { config, builtin, observed, fallback, unknown };
 pub const Kind = enum { interactive, bg, unknown };
 /// イベントとセッションの出どころ。v1 は local だけを書く。
 pub const Origin = enum { local, cloud };
-pub const FileStatus = enum { busy, idle, unknown };
+/// セッションファイルの status。waiting はダイアログ（承認、質問）の表示中（spec §3.2）。
+pub const FileStatus = enum { busy, idle, waiting, unknown };
 
 /// events の 1 行。spec §2.1 の許可リストにある項目だけを持つ。
 /// 本文を表す項目（prompt、tool_input など）を足してはいけない。

@@ -29,7 +29,7 @@ pub fn apply(state: AttentionState, event: EventRow) AttentionState {
     }
     return switch (event_type) {
         .SessionEnd => moveTo(state, .ended, event.received_at, null),
-        .UserPromptSubmit => moveTo(state, .working, event.received_at, null),
+        .UserPromptSubmit => if (heldBySubagent(state)) state else moveTo(state, .working, event.received_at, null),
         .PermissionRequest => moveTo(state, .needs_permission, event.received_at, event.agent_id),
         .Notification => blk: {
             const notification_type = event.notification_type orelse return state;
@@ -40,7 +40,7 @@ pub fn apply(state: AttentionState, event: EventRow) AttentionState {
             };
         },
         .StopFailure => moveTo(state, .@"error", event.received_at, event.agent_id),
-        .Stop => moveTo(state, .done, event.received_at, null),
+        .Stop => if (heldBySubagent(state)) state else moveTo(state, .done, event.received_at, null),
         .PreToolUse, .PostToolUse, .PostToolUseFailure, .SubagentStart, .PreCompact => switch (state.attention) {
             .idle => moveTo(state, .working, event.received_at, null),
             .needs_permission, .needs_input, .@"error" => if (sameAgent(state.agent_id, event.agent_id)) moveTo(state, .working, event.received_at, null) else state,
@@ -62,23 +62,36 @@ fn moveTo(attention_state: AttentionState, target_attention: Attention, at: i64,
     return .{ .attention = target_attention, .since = at, .agent_id = agent_id };
 }
 
+/// サブエージェントが起こした承認待ち。メインの Stop と UserPromptSubmit では解除しない（spec §3.2）。
+fn heldBySubagent(state: AttentionState) bool {
+    return state.attention == .needs_permission and state.agent_id != null;
+}
+
 fn sameAgent(state_agent_id: ?[]const u8, event_agent_id: ?[]const u8) bool {
     const st_agent_id = state_agent_id orelse return event_agent_id == null;
     const ev_agent_id = event_agent_id orelse return false;
     return std.mem.eql(u8, st_agent_id, ev_agent_id);
 }
 
-/// Stop はユーザーの中断では発火しないので、セッションファイルの status で working を補正する。
-/// working かつ status が idle かつ status_updated_at > since かつ now - status_updated_at >= 3000 のとき、
-/// idle（since = status_updated_at）を返す。それ以外は変えない。
+/// セッションファイルの status で状態を補正する（spec §3.2）。どれも status になってから 3 秒たってから。
+/// - 中断と閉じたダイアログ：working か needs_permission で、status が idle、status_updated_at > since なら
+///   idle（since = status_updated_at）。Stop は中断で、Hook は拒否や Esc で閉じたダイアログで来ないため。
+/// - 残っているダイアログ：working、done、idle で、status が waiting なら needs_permission
+///   （since = status_updated_at、エージェントなし）。since の条件は付けない。
+/// それ以外は変えない。
 pub fn reconcile(state: AttentionState, status: FileStatus, status_updated_at: ?i64, now: i64) AttentionState {
     const updated_at = status_updated_at orelse return state;
-    if (state.attention == .working and
-        status == .idle and
-        updated_at > state.since and
-        now - updated_at >= 3000)
-    {
-        return .{ .attention = .idle, .since = updated_at };
+    if (now - updated_at < 3000) {
+        return state;
+    }
+    switch (status) {
+        .idle => if ((state.attention == .working or state.attention == .needs_permission) and updated_at > state.since) {
+            return .{ .attention = .idle, .since = updated_at };
+        },
+        .waiting => if (state.attention == .working or state.attention == .done or state.attention == .idle) {
+            return .{ .attention = .needs_permission, .since = updated_at };
+        },
+        .busy, .unknown => {},
     }
     return state;
 }

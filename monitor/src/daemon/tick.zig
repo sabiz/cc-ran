@@ -6,7 +6,7 @@
 //! 2. events を seq の順に適用する（reducer.apply）。
 //! 3. セッションファイルを統合する。
 //! 4. 生存確認（pid と procStart）。
-//! 5. reconcile（中断したターンを idle に戻す）。
+//! 5. reconcile（中断したターンと閉じたダイアログを idle に、残っているダイアログを needs_permission にする）。
 //! 6. コンテキスト（transcript → モデル、使用量、ウィンドウ、段階）。
 //! 7. 表示名。
 //! 8. 削除する行を決める（ended の猶予切れ、pid のない行の 24 時間切れ）。
@@ -25,7 +25,7 @@
 //!   cwd は、行の cwd が null のときだけ、ファイルの値を入れる（Hook の値を優先）。
 //!   last_activity_at は status_updated_at との大きいほう。
 //! - Hook のイベントがまだない行（last_event_seq が null）は、attention をファイルの status で決める：
-//!   busy → working、それ以外（idle、unknown）→ idle。変わったら attention_since = status_updated_at（なければ now）。
+//!   busy → working、それ以外（idle、waiting、unknown）→ idle（waiting は、この後の reconcile で needs_permission になる）。変わったら attention_since = status_updated_at（なければ now）。
 //!   ただし ended の行で、ファイルの pid と proc_start が記録と同じなら、ended のまま。
 //! - まだ行のない session_id のファイルは、そのプロセスが死んでいれば（下の生存確認で ended になる条件なら）行を作らない。
 //!   猶予切れで消した行が、残ったファイルから生き返らないようにするため。

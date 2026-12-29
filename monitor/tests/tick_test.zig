@@ -704,6 +704,73 @@ test "tick: an interrupted turn reconciles to idle after 3 seconds" {
     try std.testing.expectEqual(@as(?i64, t0 + 1_000), try f.viewInt("s1", "attention_since"));
 }
 
+fn by(agent: []const u8, row: EventRow) EventRow {
+    var copy = row;
+    copy.agent_id = agent;
+    return copy;
+}
+
+test "tick: a permission dialog closed with Esc reconciles to idle after 3 seconds" {
+    const f = try Fixture.init();
+    defer f.deinit();
+    try f.prober.setAlive(100, null);
+    try f.writeSessionFile(.{ .pid = 100, .sessionId = "s1", .status = "busy", .statusUpdatedAt = t0 });
+    try f.insert(event(t0 + 100, "s1", "UserPromptSubmit"));
+    try f.insert(event(t0 + 200, "s1", "PermissionRequest"));
+    try f.writeSessionFile(.{ .pid = 100, .sessionId = "s1", .status = "waiting", .statusUpdatedAt = t0 + 210 });
+    try f.tick(t0 + 300);
+    try f.expectAttention("s1", "needs_permission");
+
+    // ダイアログを出したままなら、何秒たっても needs_permission のまま。
+    try f.tick(t0 + 60_000);
+    try f.expectAttention("s1", "needs_permission");
+
+    // 拒否や Esc：Hook は来ず、ファイルの status だけが idle になる。
+    try f.writeSessionFile(.{ .pid = 100, .sessionId = "s1", .status = "idle", .statusUpdatedAt = t0 + 61_000 });
+    try f.tick(t0 + 63_999);
+    try f.expectAttention("s1", "needs_permission");
+    try f.tick(t0 + 64_000);
+    try f.expectAttention("s1", "idle");
+    try std.testing.expectEqual(@as(?i64, t0 + 61_000), try f.viewInt("s1", "attention_since"));
+}
+
+test "tick: parallel subagent dialogs stay needs_permission until the last one is answered" {
+    // E2E（2026-12-29、手順 10）で記録したイベントの順。ファイルは最初のダイアログから最後の回答まで waiting のまま。
+    const f = try Fixture.init();
+    defer f.deinit();
+    try f.prober.setAlive(100, null);
+    try f.writeSessionFile(.{ .pid = 100, .sessionId = "s1", .status = "busy", .statusUpdatedAt = t0 });
+    try f.insert(event(t0, "s1", "UserPromptSubmit"));
+    try f.insert(by("a1", event(t0 + 7_000, "s1", "PermissionRequest")));
+    try f.writeSessionFile(.{ .pid = 100, .sessionId = "s1", .status = "waiting", .statusUpdatedAt = t0 + 7_000 });
+    try f.insert(event(t0 + 8_400, "s1", "Stop")); // 親はサブエージェントを起動した直後にターンを終える
+    try f.insert(by("a2", event(t0 + 8_500, "s1", "PermissionRequest")));
+    try f.tick(t0 + 9_000);
+    try f.expectAttention("s1", "needs_permission");
+
+    // a1 に答える → a1 が終わる → 自動のターン（UserPromptSubmit → Stop）。a2 のダイアログは残っている。
+    try f.insert(by("a1", event(t0 + 13_600, "s1", "PostToolUse")));
+    try f.insert(by("a1", event(t0 + 15_000, "s1", "SubagentStop")));
+    try f.tick(t0 + 15_100);
+    try f.expectAttention("s1", "needs_permission");
+    try f.insert(event(t0 + 15_100, "s1", "UserPromptSubmit"));
+    try f.tick(t0 + 15_200);
+    try f.expectAttention("s1", "needs_permission");
+    try f.insert(event(t0 + 16_300, "s1", "Stop"));
+    try f.tick(t0 + 17_000);
+    try f.expectAttention("s1", "needs_permission");
+    try std.testing.expectEqual(@as(?i64, t0 + 7_000), try f.viewInt("s1", "attention_since"));
+
+    // a2 に答えると、ファイルは busy になる。a2 が終わった後の自動のターンで working に戻る
+    // （戻した needs_permission はエージェントを持たないので、a2 の PostToolUse では解除されない。spec §3.2）。
+    try f.writeSessionFile(.{ .pid = 100, .sessionId = "s1", .status = "busy", .statusUpdatedAt = t0 + 18_300 });
+    try f.insert(by("a2", event(t0 + 18_300, "s1", "PostToolUse")));
+    try f.insert(by("a2", event(t0 + 20_000, "s1", "SubagentStop")));
+    try f.insert(event(t0 + 20_100, "s1", "UserPromptSubmit"));
+    try f.tick(t0 + 20_200);
+    try f.expectAttention("s1", "working");
+}
+
 test "tick: context comes from the transcript" {
     const f = try Fixture.init();
     defer f.deinit();

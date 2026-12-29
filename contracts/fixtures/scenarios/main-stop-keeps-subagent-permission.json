@@ -1,0 +1,55 @@
+{
+  "name": "main-stop-keeps-subagent-permission",
+  "description": "サブエージェントの承認待ちは、メインの Stop と自動のターン（UserPromptSubmit → Stop）では解除されず、そのサブエージェントの作業で解除される",
+  "start": {
+    "attention": "working",
+    "since": 5
+  },
+  "steps": [
+    {
+      "at": 10,
+      "input": "PermissionRequest.subagent",
+      "expect": {
+        "attention": "needs_permission",
+        "since": 10,
+        "agent_id": "agent-1"
+      }
+    },
+    {
+      "at": 20,
+      "input": "Stop",
+      "expect": {
+        "attention": "needs_permission",
+        "since": 10,
+        "agent_id": "agent-1"
+      }
+    },
+    {
+      "at": 30,
+      "input": "UserPromptSubmit",
+      "expect": {
+        "attention": "needs_permission",
+        "since": 10,
+        "agent_id": "agent-1"
+      }
+    },
+    {
+      "at": 40,
+      "input": "Stop",
+      "expect": {
+        "attention": "needs_permission",
+        "since": 10,
+        "agent_id": "agent-1"
+      }
+    },
+    {
+      "at": 50,
+      "input": "PostToolUse.subagent",
+      "expect": {
+        "attention": "working",
+        "since": 50,
+        "agent_id": null
+      }
+    }
+  ]
+}

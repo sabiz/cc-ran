@@ -64,6 +64,7 @@
 |---|---|---|---|---|
 | `interactive-busy` | `interactive` | `busy` | `demo-session` | |
 | `interactive-idle` | `interactive` | `idle` | `demo-session` | |
+| `interactive-waiting` | `interactive` | `waiting` | `demo-session` | ダイアログの表示中（E2E で確認した値） |
 | `bg-idle` | `bg` | `idle` | `demo-session` | |
 | `no-name` | `interactive` | `busy` | なし | `display_name` は `project` になる |
 | `unknown-fields` | `unknown` | 不明として扱う | `demo-session` | 知らないキーと、知らない列挙値がある。失敗しないこと |

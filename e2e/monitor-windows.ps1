@@ -166,14 +166,22 @@ function Format-Diff([object] $Later, [object] $Earlier) {
 
 # 終わっていない行ごとに「cc-ran の状態/セッションファイルの status」。ファイルは sessionId で対応させる。
 function Get-PairText {
+    $pairs = @(Get-Pairs)
+    if ($pairs.Count -eq 0) { return '(行なし)' }
+    return (($pairs | ForEach-Object { "$($_.Attention)/$($_.Status)" }) -join ',')
+}
+
+# 終わっていない行ごとに、cc-ran の状態と、同じ sessionId のセッションファイルの status と statusUpdatedAt。
+function Get-Pairs {
     $files = @(Get-SessionFiles)
-    $parts = @(foreach ($row in Get-LiveRows) {
+    return @(foreach ($row in Get-LiveRows) {
         $file = $files | Where-Object SessionId -eq $row.SessionId | Select-Object -First 1
-        $status = if ($file) { $file.Status } else { '-' }
-        "$($row.Attention)/$status"
+        [pscustomobject]@{
+            Attention = $row.Attention
+            Status    = if ($file) { $file.Status } else { '-' }
+            UpdatedAt = if ($file) { $file.UpdatedAt } else { $null }
+        }
     })
-    if ($parts.Count -eq 0) { return '(行なし)' }
-    return ($parts -join ',')
 }
 
 # ---------------------------------------------------------------------------
@@ -489,18 +497,22 @@ function Step10 {
     $ms = Wait-Until { @(Get-LiveRows).Count -ge 2 } 180 '2 つ目のセッションの行が出る（新しいウィンドウで「こんにちは」と入力）'
     Add-Result 10 'セッションを 2 つ並べると行が 2 つ' $(if ($null -ne $ms) { 'OK' } else { 'NG' }) ("行：" + ((Get-LiveRows | ForEach-Object Attention) -join ','))
     $start = Get-NowMs
-    Show-Action 'どちらかのウィンドウで「サブエージェントを 2 つ並列で使い、それぞれ a.txt と b.txt を作らせて」と入力してください。ダイアログには 1 つずつ、ゆっくり答えてください。'
+    Show-Action 'どちらかのウィンドウで「サブエージェントを 2 つ並列で使い、それぞれ a.txt と b.txt を作らせて」と入力してください。ダイアログには 1 つずつ答え、1 つ目に答えたら、2 つ目には 10 秒ほど待ってから答えてください。'
     $ms = Wait-Until { Test-Attention @('needs_permission') $start } 300 'needs_permission になる'
     if ($null -eq $ms) { Add-Result 10 'サブエージェントの承認で needs_permission' '中止' '300 秒以内に needs_permission にならなかった'; return }
     Show-Note 'すべてのダイアログに答え終わったら、このウィンドウで Enter を押してください。それまでの状態を記録します。'
-    # 状態は行ごとに「cc-ran の状態/セッションファイルの status」。DB のイベントと突き合わせられるよう、時刻も残す。
+    # 状態は行ごとに「cc-ran の状態/セッションファイルの status（statusUpdatedAt。案内からの秒数）」。
+    # DB のイベントと突き合わせられるよう、時刻も残す。
+    # 判定：セッションファイルが waiting（ダイアログの表示中）の間は、cc-ran が needs_permission であること。
     $seen = [System.Collections.Generic.List[string]]::new()
     $log = [System.Collections.Generic.List[string]]::new()
-    $lost = $false
+    $lostPolls = 0
     # それまでに押されたキー（先に押した Enter など）を捨てる。残っていると、記録せずにすぐ終わってしまう。
     while ([Console]::KeyAvailable) { [void][Console]::ReadKey($true) }
     while ($true) {
-        $state = Get-PairText
+        $pairs = @(Get-Pairs)
+        $state = if ($pairs.Count -eq 0) { '(行なし)' } else { ($pairs | ForEach-Object { "$($_.Attention)/$($_.Status)($(Format-Diff $_.UpdatedAt $start))" }) -join ',' }
+        if (@($pairs | Where-Object { $_.Status -eq 'waiting' -and $_.Attention -ne 'needs_permission' }).Count -gt 0) { $lostPolls++ }
         if ($seen.Count -eq 0 -or $seen[$seen.Count - 1] -ne $state) {
             $seen.Add($state)
             $log.Add((Get-Date -Format 'HH:mm:ss.f') + ' ' + $state)
@@ -513,10 +525,8 @@ function Step10 {
         Add-Result 10 '答え終わるまで needs_permission が残る' '中止' ("ダイアログに答える前に Enter が押された（状態の変化が記録できなかった）：`n" + ($log -join "`n"))
         return
     }
-    # 最後のダイアログに答えた直後の変化を除いて、needs_permission が一度でも消えていたら NG。
-    $before = if ($seen.Count -gt 1) { $seen[0..($seen.Count - 2)] } else { $seen }
-    foreach ($state in $before) { if ($state -notmatch 'needs_permission') { $lost = $true } }
-    Add-Result 10 '答え終わるまで needs_permission が残る' $(if ($lost) { 'NG' } else { 'OK' }) ("状態の変化（cc-ran/セッションファイル）：`n" + ($log -join "`n"))
+    $lostText = if ($lostPolls -gt 0) { "ダイアログの表示中に needs_permission でなかった：約 $(Format-Seconds ($lostPolls * 500)) 秒" } else { 'ダイアログの表示中は、ずっと needs_permission' }
+    Add-Result 10 'ダイアログの表示中は needs_permission' $(if ($lostPolls -gt 0) { 'NG' } else { 'OK' }) ("$lostText`n状態の変化（cc-ran/セッションファイル（statusUpdatedAt：案内からの秒数））：`n" + ($log -join "`n"))
 }
 
 # ---------------------------------------------------------------------------

@@ -34,6 +34,6 @@ pwsh -File e2e\monitor-windows.ps1 -Check     # 準備の確認だけ（doctor�
 | 7 | `/clear` と `/resume` で行が重複しない |
 | 8 | `/exit` で `ended`、ウィンドウを閉じても daemon が残る、5 分ほどで行が消える |
 | 9 | daemon を止めても、次の Hook で起動し直す |
-| 10 | セッションを 2 つ並べ、並列のサブエージェントの承認待ちが、答え終わるまで消えない（行ごとのセッションファイルの `status` も時刻つきで記録する）。前の手順の `needs_permission` が残っていると判定できないので、`-Only 10` で単独で実行する |
+| 10 | セッションを 2 つ並べ、並列のサブエージェントの承認待ちが、答え終わるまで消えない。判定は「セッションファイルが `waiting`（ダイアログの表示中）の間は `needs_permission`」。行ごとのセッションファイルの `status` と `statusUpdatedAt` も時刻つきで記録する。前の手順の `needs_permission` が残っていると判定できないので、`-Only 10` で単独で実行する |
 
 macOS 用は、まだありません（plan 01 Task 10 Step 5 で用意します）。
