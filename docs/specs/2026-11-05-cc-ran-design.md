@@ -272,7 +272,7 @@ daemon が計算して書き込みます。並べる基準は次の順です。
 |---|---|---|
 | 追記する書き手（複数） | `cc-ran hook`（将来はクラウドのアダプタも） | `events` への INSERT だけを行います。`BEGIN IMMEDIATE` で短いトランザクションにし、`busy_timeout` は約 500ms です。超えたらイベントを捨てて exit 0 で終わります。スキーマの確認は、`user_version` がすでに現在の版なら書き込みロックを取らずに済ませます（書き込みロックを待つのは INSERT の 1 回だけ）。 |
 | 状態を持つ書き手（1 つ） | `cc-ran daemon` | `sessions` と `monitor_state` を書くのは daemon だけです。単一起動ロックで保証します。tick の書き込みのトランザクションの中で、自分がまだロックを持っている（`monitor_state.daemon_pid` が自分の pid）ことを確かめ、奪われていたら何も書かずにやめます（止まっていた daemon が、引き継いだ daemon の結果を古い値で上書きしたり、イベントを取りこぼしたりしないため）。チェックポイントと古いイベントの削除も daemon が行います。 |
-| 読み手（複数） | `cc-ran-ui`、`cc-ran status` | 読み取り専用で開き、**公開 VIEW だけ**を読みます。長いトランザクションは張りません。`PRAGMA data_version` をポーリングして変化を検知します。 |
+| 読み手（複数） | `cc-ran-ui`、`cc-ran status` | 読み取り専用で開き、**公開 VIEW だけ**を読みます。長いトランザクションは張りません。UI は一定の間隔で VIEW を読み直し、前回と中身が違うときだけ画面を更新します。接続は読むたびに開いて閉じ、開いたままにしません（開いたままだと、Windows ではデータのディレクトリを消せず、macOS では消された古いファイルを読み続けるため）。 |
 
 - 内部スキーマのバージョンは `PRAGMA user_version` で管理し、daemon が起動時にマイグレーションします。
 
@@ -419,7 +419,7 @@ cc-ran は Claude Code の設定ファイルを書き換えません。プラグ
 
 - `CcRan.Ui.Core` は UI FW に依存させません。持たせるのは次の 3 つです。
   - DB の読み取り：Microsoft.Data.Sqlite、`Mode=ReadOnly`
-  - `data_version` のポーリング：時計とタイマーは差し替えられる抽象にします
+  - ポーリング（一定の間隔で読み直し、変化があれば知らせる）：時計とタイマーは差し替えられる抽象にします
   - ViewModel
 - `CcRan.Ui` は View、トレイ、アプリのライフサイクルだけを持ちます。
 
@@ -451,7 +451,7 @@ cc-ran は Claude Code の設定ファイルを書き換えません。プラグ
 
 | プロジェクト | 主なテスト |
 |---|---|
-| `CcRan.Ui.Core.Tests`（xUnit） | `schema/` と `db-seeds/` から一時的な DB を作って確かめます（Zig は使いません）。<br>・`sort_rank` の順に並ぶこと<br>・トレイに出す件数<br>・major が一致しないときの扱い<br>・`daemon_alive = 0` のときのバナー<br>・`hooks_seen = 0` のときの案内<br>・`data_version` が変わったときの再読み込み<br>・読み取り専用で開いていること<br>・VIEW の列が `columns.json` と一致すること |
+| `CcRan.Ui.Core.Tests`（xUnit） | `schema/` と `db-seeds/` から一時的な DB を作って確かめます（Zig は使いません）。<br>・`sort_rank` の順に並ぶこと<br>・トレイに出す件数<br>・major が一致しないときの扱い<br>・`daemon_alive = 0` のときのバナー<br>・`hooks_seen = 0` のときの案内<br>・中身が変わったときだけ更新を知らせること<br>・読み取り専用で開いていること<br>・VIEW の列が `columns.json` と一致すること |
 | `CcRan.Ui.Tests`（Avalonia.Headless、`[AvaloniaFact]`） | 一覧の描画、状態ごとのアイコンと色、「推定」バッジ、コンテキストのバー、バナー、空の状態。 |
 
 ### 8.4 手動での E2E 確認
@@ -479,7 +479,7 @@ cc-ran は Claude Code の設定ファイルを書き換えません。プラグ
 | daemon の heartbeat の間隔 | 2 秒 |
 | daemon が死んだとみなすまでの時間 | 10 秒 |
 | daemon が sessions ファイルと transcript を走査する間隔 | 2 秒 |
-| UI が `data_version` をポーリングする間隔 | 1 秒 |
+| UI が DB を読み直す間隔 | 1 秒 |
 | transcript の末尾から読むサイズ | 256 KiB（見つからなければ倍に広げ、上限は 4 MiB） |
 | 処理済みイベントの保持期間 | 24 時間 |
 | 警告と危険のしきい値 | 0.70 と 0.90 |
