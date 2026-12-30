@@ -6,67 +6,45 @@
         x:DataType="core:SessionListViewModel"
         Title="cc-ran"
         Width="560" Height="640" MinWidth="360" MinHeight="240">
-  <Window.Resources>
-    <!-- バナーとエラーの色はテーマごとに変える（ダークでも読めるように。コントラスト比 4.5 以上）。 -->
-    <ResourceDictionary>
-      <ResourceDictionary.ThemeDictionaries>
-        <ResourceDictionary x:Key="Light">
-          <SolidColorBrush x:Key="BannerBackground" Color="#FFF3E0" />
-          <SolidColorBrush x:Key="BannerBorder" Color="#FFB74D" />
-          <SolidColorBrush x:Key="BannerForeground" Color="#3E2723" />
-          <SolidColorBrush x:Key="BannerSecondaryForeground" Color="#5D4037" />
-          <SolidColorBrush x:Key="ErrorForeground" Color="#C62828" />
-        </ResourceDictionary>
-        <ResourceDictionary x:Key="Dark">
-          <SolidColorBrush x:Key="BannerBackground" Color="#3B2A12" />
-          <SolidColorBrush x:Key="BannerBorder" Color="#8D6E3F" />
-          <SolidColorBrush x:Key="BannerForeground" Color="#FFE0B2" />
-          <SolidColorBrush x:Key="BannerSecondaryForeground" Color="#E6CBA8" />
-          <SolidColorBrush x:Key="ErrorForeground" Color="#FF8A80" />
-        </ResourceDictionary>
-      </ResourceDictionary.ThemeDictionaries>
-    </ResourceDictionary>
-  </Window.Resources>
-
   <Window.Styles>
     <!-- 状態の色。色だけに頼らず、アイコンの形（AttentionIcon）と状態名（AttentionLabel）でも区別する。
-         帯（StateStripe）とアイコンも同じ色。テーマごとの色は Task 2 で分ける。 -->
-    <Style Selector="TextBlock.attention-needs-permission"><Setter Property="Foreground" Value="#C62828" /></Style>
-    <Style Selector="TextBlock.attention-needs-input"><Setter Property="Foreground" Value="#D84315" /></Style>
-    <Style Selector="TextBlock.attention-error"><Setter Property="Foreground" Value="#AD1457" /></Style>
-    <Style Selector="TextBlock.attention-done"><Setter Property="Foreground" Value="#1565C0" /></Style>
-    <Style Selector="TextBlock.attention-working"><Setter Property="Foreground" Value="#2E7D32" /></Style>
-    <Style Selector="TextBlock.attention-idle"><Setter Property="Foreground" Value="#616161" /></Style>
-    <Style Selector="TextBlock.attention-ended"><Setter Property="Foreground" Value="#9E9E9E" /></Style>
-    <Style Selector="TextBlock.attention-unknown"><Setter Property="Foreground" Value="#9E9E9E" /></Style>
-    <Style Selector="Border.attention-needs-permission"><Setter Property="Background" Value="#C62828" /></Style>
-    <Style Selector="Path.attention-needs-permission"><Setter Property="Fill" Value="#C62828" /></Style>
-    <Style Selector="Border.attention-needs-input"><Setter Property="Background" Value="#D84315" /></Style>
-    <Style Selector="Path.attention-needs-input"><Setter Property="Fill" Value="#D84315" /></Style>
-    <Style Selector="Border.attention-error"><Setter Property="Background" Value="#AD1457" /></Style>
-    <Style Selector="Path.attention-error"><Setter Property="Fill" Value="#AD1457" /></Style>
-    <Style Selector="Border.attention-done"><Setter Property="Background" Value="#1565C0" /></Style>
-    <Style Selector="Path.attention-done"><Setter Property="Fill" Value="#1565C0" /></Style>
-    <Style Selector="Border.attention-working"><Setter Property="Background" Value="#2E7D32" /></Style>
-    <Style Selector="Path.attention-working"><Setter Property="Fill" Value="#2E7D32" /></Style>
-    <Style Selector="Border.attention-idle"><Setter Property="Background" Value="#616161" /></Style>
-    <Style Selector="Path.attention-idle"><Setter Property="Fill" Value="#616161" /></Style>
-    <Style Selector="Border.attention-ended"><Setter Property="Background" Value="#9E9E9E" /></Style>
-    <Style Selector="Path.attention-ended"><Setter Property="Fill" Value="#9E9E9E" /></Style>
-    <Style Selector="Border.attention-unknown"><Setter Property="Background" Value="#9E9E9E" /></Style>
-    <Style Selector="Path.attention-unknown"><Setter Property="Fill" Value="#9E9E9E" /></Style>
+         帯（StateStripe）とアイコンは Accent の色。色はテーマごとに Views/Theme.axaml で決める。 -->
+    <Style Selector="TextBlock.attention-needs-permission"><Setter Property="Foreground" Value="{DynamicResource Attention.NeedsPermission.Foreground}" /></Style>
+    <Style Selector="TextBlock.attention-needs-input"><Setter Property="Foreground" Value="{DynamicResource Attention.NeedsInput.Foreground}" /></Style>
+    <Style Selector="TextBlock.attention-error"><Setter Property="Foreground" Value="{DynamicResource Attention.Error.Foreground}" /></Style>
+    <Style Selector="TextBlock.attention-done"><Setter Property="Foreground" Value="{DynamicResource Attention.Done.Foreground}" /></Style>
+    <Style Selector="TextBlock.attention-working"><Setter Property="Foreground" Value="{DynamicResource Attention.Working.Foreground}" /></Style>
+    <Style Selector="TextBlock.attention-idle"><Setter Property="Foreground" Value="{DynamicResource Attention.Idle.Foreground}" /></Style>
+    <Style Selector="TextBlock.attention-ended"><Setter Property="Foreground" Value="{DynamicResource Attention.Ended.Foreground}" /></Style>
+    <Style Selector="TextBlock.attention-unknown"><Setter Property="Foreground" Value="{DynamicResource Attention.Unknown.Foreground}" /></Style>
+    <Style Selector="Border.attention-needs-permission"><Setter Property="Background" Value="{DynamicResource Attention.NeedsPermission.Accent}" /></Style>
+    <Style Selector="Path.attention-needs-permission"><Setter Property="Fill" Value="{DynamicResource Attention.NeedsPermission.Accent}" /></Style>
+    <Style Selector="Border.attention-needs-input"><Setter Property="Background" Value="{DynamicResource Attention.NeedsInput.Accent}" /></Style>
+    <Style Selector="Path.attention-needs-input"><Setter Property="Fill" Value="{DynamicResource Attention.NeedsInput.Accent}" /></Style>
+    <Style Selector="Border.attention-error"><Setter Property="Background" Value="{DynamicResource Attention.Error.Accent}" /></Style>
+    <Style Selector="Path.attention-error"><Setter Property="Fill" Value="{DynamicResource Attention.Error.Accent}" /></Style>
+    <Style Selector="Border.attention-done"><Setter Property="Background" Value="{DynamicResource Attention.Done.Accent}" /></Style>
+    <Style Selector="Path.attention-done"><Setter Property="Fill" Value="{DynamicResource Attention.Done.Accent}" /></Style>
+    <Style Selector="Border.attention-working"><Setter Property="Background" Value="{DynamicResource Attention.Working.Accent}" /></Style>
+    <Style Selector="Path.attention-working"><Setter Property="Fill" Value="{DynamicResource Attention.Working.Accent}" /></Style>
+    <Style Selector="Border.attention-idle"><Setter Property="Background" Value="{DynamicResource Attention.Idle.Accent}" /></Style>
+    <Style Selector="Path.attention-idle"><Setter Property="Fill" Value="{DynamicResource Attention.Idle.Accent}" /></Style>
+    <Style Selector="Border.attention-ended"><Setter Property="Background" Value="{DynamicResource Attention.Ended.Accent}" /></Style>
+    <Style Selector="Path.attention-ended"><Setter Property="Fill" Value="{DynamicResource Attention.Ended.Accent}" /></Style>
+    <Style Selector="Border.attention-unknown"><Setter Property="Background" Value="{DynamicResource Attention.Unknown.Accent}" /></Style>
+    <Style Selector="Path.attention-unknown"><Setter Property="Fill" Value="{DynamicResource Attention.Unknown.Accent}" /></Style>
 
     <!-- 行：箱にせず、下の区切り線で並べる。マウスを乗せたら背景を少し変える。 -->
     <Style Selector="Border.session-row">
-      <Setter Property="BorderBrush" Value="#29808080" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Row.Separator}" />
       <Setter Property="Background" Value="Transparent" />
     </Style>
-    <Style Selector="Border.session-row:pointerover"><Setter Property="Background" Value="#14808080" /></Style>
+    <Style Selector="Border.session-row:pointerover"><Setter Property="Background" Value="{DynamicResource Row.HoverBackground}" /></Style>
 
-    <Style Selector="ProgressBar.context-ok"><Setter Property="Foreground" Value="#2E7D32" /></Style>
-    <Style Selector="ProgressBar.context-warn"><Setter Property="Foreground" Value="#EF6C00" /></Style>
-    <Style Selector="ProgressBar.context-critical"><Setter Property="Foreground" Value="#C62828" /></Style>
-    <Style Selector="ProgressBar.context-unknown"><Setter Property="Foreground" Value="#9E9E9E" /></Style>
+    <Style Selector="ProgressBar.context-ok"><Setter Property="Foreground" Value="{DynamicResource Context.Ok}" /></Style>
+    <Style Selector="ProgressBar.context-warn"><Setter Property="Foreground" Value="{DynamicResource Context.Warn}" /></Style>
+    <Style Selector="ProgressBar.context-critical"><Setter Property="Foreground" Value="{DynamicResource Context.Critical}" /></Style>
+    <Style Selector="ProgressBar.context-unknown"><Setter Property="Foreground" Value="{DynamicResource Context.Unknown}" /></Style>
 
     <Style Selector="Border.banner">
       <Setter Property="Padding" Value="10,8" />
@@ -76,7 +54,7 @@
       <Setter Property="BorderThickness" Value="1" />
     </Style>
     <Style Selector="TextBlock.secondary">
-      <Setter Property="Foreground" Value="#757575" />
+      <Setter Property="Foreground" Value="{DynamicResource Text.Secondary}" />
       <Setter Property="FontSize" Value="12" />
     </Style>
     <!-- バナーの中の文字（secondary より後に置いて、色を上書きする）。 -->

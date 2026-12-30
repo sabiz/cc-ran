@@ -1,0 +1,77 @@
+<ResourceDictionary xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <!--
+    テーマごとの色。ライトとダークの両方で、文字は背景に対してコントラスト比 4.5 以上、
+    文字以外（帯、アイコン、バー）は 3 以上にする（ThemeContrastTests で確かめる）。
+    Foreground は状態名の文字、Accent は帯とアイコン。
+  -->
+  <ResourceDictionary.ThemeDictionaries>
+    <ResourceDictionary x:Key="Light">
+      <SolidColorBrush x:Key="Attention.NeedsPermission.Foreground" Color="#C62828" />
+      <SolidColorBrush x:Key="Attention.NeedsPermission.Accent" Color="#C62828" />
+      <SolidColorBrush x:Key="Attention.NeedsInput.Foreground" Color="#BF360C" />
+      <SolidColorBrush x:Key="Attention.NeedsInput.Accent" Color="#BF360C" />
+      <SolidColorBrush x:Key="Attention.Error.Foreground" Color="#AD1457" />
+      <SolidColorBrush x:Key="Attention.Error.Accent" Color="#AD1457" />
+      <SolidColorBrush x:Key="Attention.Done.Foreground" Color="#1565C0" />
+      <SolidColorBrush x:Key="Attention.Done.Accent" Color="#1565C0" />
+      <SolidColorBrush x:Key="Attention.Working.Foreground" Color="#2E7D32" />
+      <SolidColorBrush x:Key="Attention.Working.Accent" Color="#2E7D32" />
+      <SolidColorBrush x:Key="Attention.Idle.Foreground" Color="#5F6368" />
+      <SolidColorBrush x:Key="Attention.Idle.Accent" Color="#5F6368" />
+      <SolidColorBrush x:Key="Attention.Ended.Foreground" Color="#6B6B6B" />
+      <SolidColorBrush x:Key="Attention.Ended.Accent" Color="#8A8A8A" />
+      <SolidColorBrush x:Key="Attention.Unknown.Foreground" Color="#6B6B6B" />
+      <SolidColorBrush x:Key="Attention.Unknown.Accent" Color="#8A8A8A" />
+
+      <SolidColorBrush x:Key="Context.Ok" Color="#2E7D32" />
+      <SolidColorBrush x:Key="Context.Warn" Color="#E65100" />
+      <SolidColorBrush x:Key="Context.Critical" Color="#C62828" />
+      <SolidColorBrush x:Key="Context.Unknown" Color="#8A8A8A" />
+
+      <SolidColorBrush x:Key="Text.Secondary" Color="#5F6368" />
+      <SolidColorBrush x:Key="Row.Separator" Color="#E3E3E3" />
+      <SolidColorBrush x:Key="Row.HoverBackground" Color="#0D000000" />
+
+      <SolidColorBrush x:Key="BannerBackground" Color="#FFF3E0" />
+      <SolidColorBrush x:Key="BannerBorder" Color="#FFB74D" />
+      <SolidColorBrush x:Key="BannerForeground" Color="#3E2723" />
+      <SolidColorBrush x:Key="BannerSecondaryForeground" Color="#5D4037" />
+      <SolidColorBrush x:Key="ErrorForeground" Color="#C62828" />
+    </ResourceDictionary>
+
+    <ResourceDictionary x:Key="Dark">
+      <SolidColorBrush x:Key="Attention.NeedsPermission.Foreground" Color="#FF8A80" />
+      <SolidColorBrush x:Key="Attention.NeedsPermission.Accent" Color="#FF8A80" />
+      <SolidColorBrush x:Key="Attention.NeedsInput.Foreground" Color="#FFAB76" />
+      <SolidColorBrush x:Key="Attention.NeedsInput.Accent" Color="#FFAB76" />
+      <SolidColorBrush x:Key="Attention.Error.Foreground" Color="#F48FB1" />
+      <SolidColorBrush x:Key="Attention.Error.Accent" Color="#F48FB1" />
+      <SolidColorBrush x:Key="Attention.Done.Foreground" Color="#82B1FF" />
+      <SolidColorBrush x:Key="Attention.Done.Accent" Color="#82B1FF" />
+      <SolidColorBrush x:Key="Attention.Working.Foreground" Color="#81C784" />
+      <SolidColorBrush x:Key="Attention.Working.Accent" Color="#81C784" />
+      <SolidColorBrush x:Key="Attention.Idle.Foreground" Color="#BDC1C6" />
+      <SolidColorBrush x:Key="Attention.Idle.Accent" Color="#BDC1C6" />
+      <SolidColorBrush x:Key="Attention.Ended.Foreground" Color="#A0A0A0" />
+      <SolidColorBrush x:Key="Attention.Ended.Accent" Color="#8A8A8A" />
+      <SolidColorBrush x:Key="Attention.Unknown.Foreground" Color="#A0A0A0" />
+      <SolidColorBrush x:Key="Attention.Unknown.Accent" Color="#8A8A8A" />
+
+      <SolidColorBrush x:Key="Context.Ok" Color="#81C784" />
+      <SolidColorBrush x:Key="Context.Warn" Color="#FFB74D" />
+      <SolidColorBrush x:Key="Context.Critical" Color="#FF8A80" />
+      <SolidColorBrush x:Key="Context.Unknown" Color="#8A8A8A" />
+
+      <SolidColorBrush x:Key="Text.Secondary" Color="#A8ADB3" />
+      <SolidColorBrush x:Key="Row.Separator" Color="#333333" />
+      <SolidColorBrush x:Key="Row.HoverBackground" Color="#14FFFFFF" />
+
+      <SolidColorBrush x:Key="BannerBackground" Color="#3B2A12" />
+      <SolidColorBrush x:Key="BannerBorder" Color="#8D6E3F" />
+      <SolidColorBrush x:Key="BannerForeground" Color="#FFE0B2" />
+      <SolidColorBrush x:Key="BannerSecondaryForeground" Color="#E6CBA8" />
+      <SolidColorBrush x:Key="ErrorForeground" Color="#FF8A80" />
+    </ResourceDictionary>
+  </ResourceDictionary.ThemeDictionaries>
+</ResourceDictionary>
