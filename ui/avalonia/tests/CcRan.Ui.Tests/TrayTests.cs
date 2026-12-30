@@ -58,6 +58,16 @@ public sealed class TrayIconRendererTests
         Assert.Equal(255, Alpha(4, 16));
     }
 
+    [Fact]
+    public void Zero_is_a_ring_with_a_transparent_center()
+    {
+        var pixels = TrayIconRenderer.RenderPixels(0, null);
+        byte Alpha(int x, int y) => pixels[((y * 32) + x) * 4 + 3];
+
+        Assert.Equal(0, Alpha(16, 16));
+        Assert.Equal(255, Alpha(3, 16));
+    }
+
     /// <summary>白（B=G=R=A=255）のピクセルの座標。</summary>
     private static List<(int X, int Y)> WhitePixels(byte[] pixels)
     {

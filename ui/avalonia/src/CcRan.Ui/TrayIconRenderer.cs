@@ -10,7 +10,9 @@ namespace CcRan.Ui;
 /// トレイのアイコン（spec §7.1）。32×32 の円を、最も重い状態の色で塗り、件数を白い数字で重ねる。
 /// <list type="bullet">
 /// <item>件数 0 は数字なしの灰色の輪。10 以上は <c>9+</c>。</item>
-/// <item>文字の描画に頼らず、小さな点の字形で描く（ヘッドレスでも同じピクセルになり、フォントにも依存しない）。</item>
+/// <item>円の縁は、1 ピクセルを 4×4 に分けて円に入る割合で半透明にする（アンチエイリアス）。</item>
+/// <item>文字の描画に頼らず、5×7 の点の字形で描く（ヘッドレスでも同じピクセルになり、フォントにも依存しない）。</item>
+/// <item>ピクセルは乗算済みアルファ（<see cref="AlphaFormat.Premul"/>）。</item>
 /// </list>
 /// </summary>
 public static class TrayIconRenderer
@@ -20,25 +22,27 @@ public static class TrayIconRenderer
     private const double Center = Size / 2.0;
     private const double Radius = 15.0;
     private const double RingInner = 11.0;
-    private const int Scale = 3;
+    private const int Samples = 4;
+    private const int Scale = 2;
+    private const int GlyphColumns = 5;
+    private const int GlyphRows = 7;
 
-    /// <summary>3×5 の点の字形。各行の下位 3 ビットが左から右。</summary>
+    /// <summary>5×7 の点の字形。各行の下位 5 ビットが左から右。</summary>
     private static readonly Dictionary<char, byte[]> Glyphs = new()
     {
-        ['0'] = [0b111, 0b101, 0b101, 0b101, 0b111],
-        ['1'] = [0b010, 0b110, 0b010, 0b010, 0b111],
-        ['2'] = [0b111, 0b001, 0b111, 0b100, 0b111],
-        ['3'] = [0b111, 0b001, 0b111, 0b001, 0b111],
-        ['4'] = [0b101, 0b101, 0b111, 0b001, 0b001],
-        ['5'] = [0b111, 0b100, 0b111, 0b001, 0b111],
-        ['6'] = [0b111, 0b100, 0b111, 0b101, 0b111],
-        ['7'] = [0b111, 0b001, 0b001, 0b001, 0b001],
-        ['8'] = [0b111, 0b101, 0b111, 0b101, 0b111],
-        ['9'] = [0b111, 0b101, 0b111, 0b001, 0b111],
-        ['+'] = [0b000, 0b010, 0b111, 0b010, 0b000],
+        ['1'] = [0b00100, 0b01100, 0b00100, 0b00100, 0b00100, 0b00100, 0b01110],
+        ['2'] = [0b01110, 0b10001, 0b00001, 0b00010, 0b00100, 0b01000, 0b11111],
+        ['3'] = [0b11111, 0b00010, 0b00100, 0b00010, 0b00001, 0b10001, 0b01110],
+        ['4'] = [0b00010, 0b00110, 0b01010, 0b10010, 0b11111, 0b00010, 0b00010],
+        ['5'] = [0b11111, 0b10000, 0b11110, 0b00001, 0b00001, 0b10001, 0b01110],
+        ['6'] = [0b00110, 0b01000, 0b10000, 0b11110, 0b10001, 0b10001, 0b01110],
+        ['7'] = [0b11111, 0b00001, 0b00010, 0b00100, 0b01000, 0b01000, 0b01000],
+        ['8'] = [0b01110, 0b10001, 0b10001, 0b01110, 0b10001, 0b10001, 0b01110],
+        ['9'] = [0b01110, 0b10001, 0b10001, 0b01111, 0b00001, 0b00010, 0b01100],
+        ['+'] = [0b00000, 0b00100, 0b00100, 0b11111, 0b00100, 0b00100, 0b00000],
     };
 
-    /// <summary>BGRA（1 ピクセル 4 バイト、行の順）のピクセル列。長さは 32×32×4。</summary>
+    /// <summary>乗算済みアルファの BGRA（1 ピクセル 4 バイト、行の順）のピクセル列。長さは 32×32×4。</summary>
     public static byte[] RenderPixels(int badgeCount, Attention? top)
     {
         var pixels = new byte[Size * Size * 4];
@@ -49,11 +53,10 @@ public static class TrayIconRenderer
         {
             for (var x = 0; x < Size; x++)
             {
-                var distance = Math.Sqrt(Math.Pow(x + 0.5 - Center, 2) + Math.Pow(y + 0.5 - Center, 2));
-                var inside = filled ? distance <= Radius : distance <= Radius && distance >= RingInner;
-                if (inside)
+                var covered = Coverage(x, y, filled ? 0 : RingInner);
+                if (covered > 0)
                 {
-                    Set(pixels, x, y, r, g, b);
+                    Set(pixels, x, y, r, g, b, covered);
                 }
             }
         }
@@ -90,10 +93,31 @@ public static class TrayIconRenderer
         _ => (0x9E, 0x9E, 0x9E),
     };
 
+    /// <summary>ピクセル (x, y) を 4×4 に分けたうち、半径 inner 以上 Radius 以下に入る点の数（0〜16）。</summary>
+    private static int Coverage(int x, int y, double inner)
+    {
+        var count = 0;
+        for (var sy = 0; sy < Samples; sy++)
+        {
+            for (var sx = 0; sx < Samples; sx++)
+            {
+                var px = x + ((sx + 0.5) / Samples) - Center;
+                var py = y + ((sy + 0.5) / Samples) - Center;
+                var distance = Math.Sqrt((px * px) + (py * py));
+                if (distance <= Radius && distance >= inner)
+                {
+                    count++;
+                }
+            }
+        }
+
+        return count;
+    }
+
     private static void DrawText(byte[] pixels, string text)
     {
-        const int glyphWidth = 3 * Scale;
-        const int glyphHeight = 5 * Scale;
+        const int glyphWidth = GlyphColumns * Scale;
+        const int glyphHeight = GlyphRows * Scale;
         const int gap = Scale;
         var width = (text.Length * glyphWidth) + ((text.Length - 1) * gap);
         var left = (Size - width) / 2;
@@ -103,11 +127,11 @@ public static class TrayIconRenderer
         {
             var glyph = Glyphs[text[i]];
             var originX = left + (i * (glyphWidth + gap));
-            for (var row = 0; row < 5; row++)
+            for (var row = 0; row < GlyphRows; row++)
             {
-                for (var column = 0; column < 3; column++)
+                for (var column = 0; column < GlyphColumns; column++)
                 {
-                    if ((glyph[row] & (0b100 >> column)) == 0)
+                    if ((glyph[row] & (1 << (GlyphColumns - 1 - column))) == 0)
                     {
                         continue;
                     }
@@ -116,7 +140,7 @@ public static class TrayIconRenderer
                     {
                         for (var dx = 0; dx < Scale; dx++)
                         {
-                            Set(pixels, originX + (column * Scale) + dx, topY + (row * Scale) + dy, 0xFF, 0xFF, 0xFF);
+                            Set(pixels, originX + (column * Scale) + dx, topY + (row * Scale) + dy, 0xFF, 0xFF, 0xFF, Samples * Samples);
                         }
                     }
                 }
@@ -124,12 +148,16 @@ public static class TrayIconRenderer
         }
     }
 
-    private static void Set(byte[] pixels, int x, int y, byte r, byte g, byte b)
+    /// <summary>覆う割合 covered / 16 で、乗算済みアルファの色を置く。</summary>
+    private static void Set(byte[] pixels, int x, int y, byte r, byte g, byte b, int covered)
     {
+        const int full = Samples * Samples;
+        static byte Scaled(int value, int covered) => (byte)(((value * covered) + (full / 2)) / full);
+
         var offset = ((y * Size) + x) * 4;
-        pixels[offset] = b;
-        pixels[offset + 1] = g;
-        pixels[offset + 2] = r;
-        pixels[offset + 3] = 0xFF;
+        pixels[offset] = Scaled(b, covered);
+        pixels[offset + 1] = Scaled(g, covered);
+        pixels[offset + 2] = Scaled(r, covered);
+        pixels[offset + 3] = Scaled(0xFF, covered);
     }
 }
