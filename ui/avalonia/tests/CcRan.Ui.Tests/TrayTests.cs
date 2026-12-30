@@ -57,6 +57,92 @@ public sealed class TrayIconRendererTests
         Assert.Equal(0, Alpha(31, 31));
         Assert.Equal(255, Alpha(4, 16));
     }
+
+    /// <summary>白（B=G=R=A=255）のピクセルの座標。</summary>
+    private static List<(int X, int Y)> WhitePixels(byte[] pixels)
+    {
+        var white = new List<(int X, int Y)>();
+        for (var y = 0; y < TrayIconRenderer.Size; y++)
+        {
+            for (var x = 0; x < TrayIconRenderer.Size; x++)
+            {
+                var offset = ((y * TrayIconRenderer.Size) + x) * 4;
+                if (pixels[offset] == 255 && pixels[offset + 1] == 255 && pixels[offset + 2] == 255 && pixels[offset + 3] == 255)
+                {
+                    white.Add((x, y));
+                }
+            }
+        }
+
+        return white;
+    }
+
+    [Theory]
+    [InlineData(1, Attention.Done)]
+    [InlineData(0, null)]
+    public void Circle_edge_is_anti_aliased(int count, Attention? top)
+    {
+        var pixels = TrayIconRenderer.RenderPixels(count, top);
+        var partial = Enumerable.Range(0, TrayIconRenderer.Size * TrayIconRenderer.Size)
+            .Count(i => pixels[(i * 4) + 3] is > 0 and < 255);
+
+        Assert.True(partial >= 16, $"縁の半透明のピクセルが {partial} 個");
+    }
+
+    [Fact]
+    public void Pixels_are_premultiplied()
+    {
+        var cases = new (int Count, Attention? Top)[]
+        {
+            (0, null), (1, Attention.NeedsPermission), (5, Attention.NeedsInput), (9, Attention.Error), (10, Attention.Done),
+        };
+
+        foreach (var (count, top) in cases)
+        {
+            var pixels = TrayIconRenderer.RenderPixels(count, top);
+            for (var i = 0; i < pixels.Length; i += 4)
+            {
+                var alpha = pixels[i + 3];
+                Assert.True(pixels[i] <= alpha && pixels[i + 1] <= alpha && pixels[i + 2] <= alpha,
+                    $"件数 {count}：ピクセル {i / 4} の BGR が A（{alpha}）を超えている");
+            }
+        }
+    }
+
+    [Fact]
+    public void Digits_stay_inside_the_circle()
+    {
+        const double center = TrayIconRenderer.Size / 2.0;
+        for (var count = 1; count <= 10; count++)
+        {
+            var white = WhitePixels(TrayIconRenderer.RenderPixels(count, Attention.Done));
+            Assert.NotEmpty(white);
+            foreach (var (x, y) in white)
+            {
+                var distance = Math.Sqrt(Math.Pow(x + 0.5 - center, 2) + Math.Pow(y + 0.5 - center, 2));
+                Assert.True(distance <= 13.0, $"件数 {count}：白のピクセル ({x},{y}) が中心から {distance:0.00}px");
+            }
+        }
+    }
+
+    [Fact]
+    public void Digits_are_tall_enough()
+    {
+        var white = WhitePixels(TrayIconRenderer.RenderPixels(8, Attention.Done));
+        var height = white.Max(p => p.Y) - white.Min(p => p.Y) + 1;
+
+        Assert.True(height >= 12, $"数字の高さが {height}px");
+    }
+
+    [Fact]
+    public void Every_count_from_1_to_10_looks_different()
+    {
+        var images = Enumerable.Range(1, 10)
+            .Select(count => Convert.ToHexString(TrayIconRenderer.RenderPixels(count, Attention.Done)))
+            .ToList();
+
+        Assert.Equal(10, images.Distinct().Count());
+    }
 }
 
 public sealed class TrayControllerTests
