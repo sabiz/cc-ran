@@ -379,4 +379,35 @@ public sealed class SessionListWindowTests
             Assert.True(right <= 480.5, $"{control.GetType().Name} {control.Name} の右端が {right}");
         }
     }
+
+    [AvaloniaTheory]
+    [InlineData("MonitorStoppedBanner", "監視停止中", "daemon が動いていないので、表示が古いかもしれません。次の Hook で起動します。")]
+    [InlineData("PluginMissingBanner", "プラグイン未導入", "まだ Hook を受け取っていません。Claude Code で次の 2 つを実行してください。")]
+    [InlineData("ContractMismatchBanner", "バージョン不一致", "監視側（cc-ran）と UI（cc-ran-ui）の版が合いません。両方を同じリリースにそろえてください。")]
+    public void Banners_have_icon_title_and_body(string bannerName, string title, string body)
+    {
+        var snapshot = bannerName == "ContractMismatchBanner"
+            ? new Snapshot(SnapshotKind.ContractMismatch, new MonitorStatus("2.0", false, null, false), [])
+            : new Snapshot(SnapshotKind.DatabaseMissing, null, []);
+        var (window, _) = Show(snapshot);
+
+        var banner = Find<Border>(window, bannerName);
+        Assert.True(Shown(banner));
+        Assert.NotNull(Find<ShapePath>(banner, "BannerIcon").Data);
+        var titleText = Find<TextBlock>(banner, "BannerTitle");
+        Assert.Equal(title, titleText.Text);
+        Assert.True(titleText.FontWeight >= Avalonia.Media.FontWeight.SemiBold, "見出しが太字ではありません");
+        Assert.Equal(body, Find<TextBlock>(banner, "BannerBody").Text);
+    }
+
+    [AvaloniaFact]
+    public void Start_button_sits_right_of_the_banner_text()
+    {
+        var (window, _) = Show(new Snapshot(SnapshotKind.Ok, Healthy with { DaemonAlive = false }, []));
+
+        var banner = Find<Border>(window, "MonitorStoppedBanner");
+        var body = Find<TextBlock>(banner, "BannerBody");
+        var button = Find<Button>(banner, "StartDaemonButton");
+        Assert.True(Left(button, window) >= Right(body, window) - 0.5, $"ボタンの左端 {Left(button, window)} が本文の右端 {Right(body, window)} より左にあります");
+    }
 }
