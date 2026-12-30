@@ -29,7 +29,8 @@
   </Window.Resources>
 
   <Window.Styles>
-    <!-- 状態の色。色だけに頼らず、記号（AttentionIcon）と文字（AttentionLabel）でも区別する。 -->
+    <!-- 状態の色。色だけに頼らず、アイコンの形（AttentionIcon）と状態名（AttentionLabel）でも区別する。
+         帯（StateStripe）とアイコンも同じ色。テーマごとの色は Task 2 で分ける。 -->
     <Style Selector="TextBlock.attention-needs-permission"><Setter Property="Foreground" Value="#C62828" /></Style>
     <Style Selector="TextBlock.attention-needs-input"><Setter Property="Foreground" Value="#D84315" /></Style>
     <Style Selector="TextBlock.attention-error"><Setter Property="Foreground" Value="#AD1457" /></Style>
@@ -38,6 +39,29 @@
     <Style Selector="TextBlock.attention-idle"><Setter Property="Foreground" Value="#616161" /></Style>
     <Style Selector="TextBlock.attention-ended"><Setter Property="Foreground" Value="#9E9E9E" /></Style>
     <Style Selector="TextBlock.attention-unknown"><Setter Property="Foreground" Value="#9E9E9E" /></Style>
+    <Style Selector="Border.attention-needs-permission"><Setter Property="Background" Value="#C62828" /></Style>
+    <Style Selector="Path.attention-needs-permission"><Setter Property="Fill" Value="#C62828" /></Style>
+    <Style Selector="Border.attention-needs-input"><Setter Property="Background" Value="#D84315" /></Style>
+    <Style Selector="Path.attention-needs-input"><Setter Property="Fill" Value="#D84315" /></Style>
+    <Style Selector="Border.attention-error"><Setter Property="Background" Value="#AD1457" /></Style>
+    <Style Selector="Path.attention-error"><Setter Property="Fill" Value="#AD1457" /></Style>
+    <Style Selector="Border.attention-done"><Setter Property="Background" Value="#1565C0" /></Style>
+    <Style Selector="Path.attention-done"><Setter Property="Fill" Value="#1565C0" /></Style>
+    <Style Selector="Border.attention-working"><Setter Property="Background" Value="#2E7D32" /></Style>
+    <Style Selector="Path.attention-working"><Setter Property="Fill" Value="#2E7D32" /></Style>
+    <Style Selector="Border.attention-idle"><Setter Property="Background" Value="#616161" /></Style>
+    <Style Selector="Path.attention-idle"><Setter Property="Fill" Value="#616161" /></Style>
+    <Style Selector="Border.attention-ended"><Setter Property="Background" Value="#9E9E9E" /></Style>
+    <Style Selector="Path.attention-ended"><Setter Property="Fill" Value="#9E9E9E" /></Style>
+    <Style Selector="Border.attention-unknown"><Setter Property="Background" Value="#9E9E9E" /></Style>
+    <Style Selector="Path.attention-unknown"><Setter Property="Fill" Value="#9E9E9E" /></Style>
+
+    <!-- 行：箱にせず、下の区切り線で並べる。マウスを乗せたら背景を少し変える。 -->
+    <Style Selector="Border.session-row">
+      <Setter Property="BorderBrush" Value="#29808080" />
+      <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <Style Selector="Border.session-row:pointerover"><Setter Property="Background" Value="#14808080" /></Style>
 
     <Style Selector="ProgressBar.context-ok"><Setter Property="Foreground" Value="#2E7D32" /></Style>
     <Style Selector="ProgressBar.context-warn"><Setter Property="Foreground" Value="#EF6C00" /></Style>
@@ -102,39 +126,50 @@
         <ItemsControl x:Name="SessionList" ItemsSource="{Binding Sessions}" Margin="0,4,0,8">
           <ItemsControl.ItemTemplate>
             <DataTemplate x:DataType="core:SessionItemViewModel">
-              <Border Margin="8,2" Padding="8,6" CornerRadius="4" BorderThickness="1" BorderBrush="#E0E0E0">
-                <Grid ColumnDefinitions="28,*,Auto" RowDefinitions="Auto,Auto,Auto">
-                  <TextBlock x:Name="AttentionIcon" Grid.RowSpan="2" FontSize="18" FontWeight="Bold"
-                             VerticalAlignment="Center" HorizontalAlignment="Center"
-                             Text="{Binding AttentionGlyph}" views:StateClass.Name="{Binding AttentionClass}" />
+              <Border x:Name="SessionRow" Classes="session-row" BorderThickness="0,0,0,1">
+                <Grid ColumnDefinitions="4,Auto,*">
+                  <Border x:Name="StateStripe" views:StateClass.Name="{Binding AttentionClass}" />
 
-                  <TextBlock x:Name="DisplayName" Grid.Column="1" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
-                             Text="{Binding DisplayName}" ToolTip.Tip="{Binding DisplayName}" />
-                  <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" Margin="8,0,0,0">
-                    <TextBlock x:Name="AttentionLabel" FontWeight="SemiBold"
-                               Text="{Binding AttentionLabel}" views:StateClass.Name="{Binding AttentionClass}" />
-                    <TextBlock x:Name="Elapsed" Classes="secondary" VerticalAlignment="Center" Text="{Binding ElapsedText}" />
+                  <Path x:Name="AttentionIcon" Grid.Column="1" Width="16" Height="16" Margin="12,11,0,0"
+                        VerticalAlignment="Top" Stretch="None"
+                        Data="{Binding AttentionIconPath, Converter={x:Static views:IconGeometry.Instance}}"
+                        views:StateClass.Name="{Binding AttentionClass}" />
+
+                  <StackPanel Grid.Column="2" Margin="10,8,12,9" Spacing="3">
+                    <!-- 1 段目：名前と、右端に経過時間。 -->
+                    <Grid ColumnDefinitions="*,Auto">
+                      <TextBlock x:Name="DisplayName" FontSize="14" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
+                                 Text="{Binding DisplayName}" ToolTip.Tip="{Binding DisplayName}" />
+                      <TextBlock x:Name="Elapsed" Grid.Column="1" Margin="12,0,0,0" Classes="secondary"
+                                 VerticalAlignment="Center" Text="{Binding ElapsedText}" />
+                    </Grid>
+
+                    <!-- 2 段目：状態名と cwd。 -->
+                    <Grid ColumnDefinitions="Auto,*">
+                      <TextBlock x:Name="AttentionLabel" FontSize="12" FontWeight="SemiBold"
+                                 Text="{Binding AttentionLabel}" views:StateClass.Name="{Binding AttentionClass}" />
+                      <TextBlock x:Name="Cwd" Grid.Column="1" Margin="8,0,0,0" Classes="secondary"
+                                 TextTrimming="CharacterEllipsis" Text="{Binding Cwd}" ToolTip.Tip="{Binding Cwd}" />
+                    </Grid>
+
+                    <!-- 3 段目：コンテキストと、控えめな小さいラベル。 -->
+                    <Grid Margin="0,2,0,0" ColumnDefinitions="Auto,Auto,Auto,*,Auto">
+                      <ProgressBar x:Name="ContextBar" Width="88" MinWidth="0" Height="4" MinHeight="4" CornerRadius="2"
+                                   Minimum="0" Maximum="100" VerticalAlignment="Center"
+                                   IsVisible="{Binding HasContext}" Value="{Binding ContextBarValue}"
+                                   views:StateClass.Name="{Binding ContextClass}" />
+                      <TextBlock x:Name="ContextText" Grid.Column="1" Margin="6,0,0,0" Classes="secondary"
+                                 VerticalAlignment="Center" Text="{Binding ContextText}" />
+                      <Border x:Name="EstimatedBadge" Grid.Column="2" Margin="6,0,0,0" Padding="4,0" CornerRadius="3"
+                              Background="#1F808080" VerticalAlignment="Center" IsVisible="{Binding IsEstimated}">
+                        <TextBlock Classes="secondary" FontSize="11" Text="推定" />
+                      </Border>
+                      <TextBlock x:Name="Model" Grid.Column="3" Margin="10,0,0,0" Classes="secondary"
+                                 VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Text="{Binding Model}" />
+                      <TextBlock x:Name="Kind" Grid.Column="4" Margin="10,0,0,0" Classes="secondary"
+                                 VerticalAlignment="Center" Text="{Binding KindLabel}" />
+                    </Grid>
                   </StackPanel>
-
-                  <TextBlock x:Name="Cwd" Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2" Classes="secondary"
-                             TextTrimming="CharacterEllipsis" Text="{Binding Cwd}" ToolTip.Tip="{Binding Cwd}" />
-
-                  <Grid Grid.Row="2" Grid.Column="1" Grid.ColumnSpan="2" Margin="0,4,0,0"
-                        ColumnDefinitions="Auto,Auto,Auto,*,Auto">
-                    <ProgressBar x:Name="ContextBar" Width="96" MinWidth="0" Height="6" Minimum="0" Maximum="100"
-                                 VerticalAlignment="Center"
-                                 IsVisible="{Binding HasContext}" Value="{Binding ContextBarValue}"
-                                 views:StateClass.Name="{Binding ContextClass}" />
-                    <TextBlock x:Name="ContextText" Grid.Column="1" Margin="6,0,0,0" Classes="secondary"
-                               Text="{Binding ContextText}" />
-                    <Border x:Name="EstimatedBadge" Grid.Column="2" Margin="6,0,0,0" Padding="4,0" CornerRadius="3"
-                            Background="#ECEFF1" IsVisible="{Binding IsEstimated}">
-                      <TextBlock Classes="secondary" Text="推定" />
-                    </Border>
-                    <TextBlock x:Name="Model" Grid.Column="3" Margin="8,0,0,0" Classes="secondary"
-                               TextTrimming="CharacterEllipsis" Text="{Binding Model}" />
-                    <TextBlock x:Name="Kind" Grid.Column="4" Margin="8,0,0,0" Classes="secondary" Text="{Binding KindLabel}" />
-                  </Grid>
                 </Grid>
               </Border>
             </DataTemplate>

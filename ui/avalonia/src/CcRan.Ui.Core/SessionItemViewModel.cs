@@ -55,23 +55,28 @@ public partial class SessionItemViewModel(SessionRow row, TimeProvider time) : O
         _ => "不明",
     };
 
-    /// <summary>状態の記号（色だけに頼らずに区別するため。7 つの状態と「不明」で、すべて違う）。</summary>
     /// <summary>
     /// 状態のアイコンの図形（SVG のパス記法、16×16 の座標）。7 つの状態と「不明」で、すべて違う。
     /// View は <c>IconGeometry</c> で Geometry にして Path に描く。
     /// </summary>
-    public string AttentionIconPath => throw new NotImplementedException();
-
-    public string AttentionGlyph => Row.Attention switch
+    public string AttentionIconPath => Row.Attention switch
     {
-        Attention.NeedsPermission => "!",
-        Attention.NeedsInput => "?",
-        Attention.Error => "✕",
-        Attention.Done => "✓",
-        Attention.Working => "…",
-        Attention.Idle => "○",
-        Attention.Ended => "■",
-        _ => "·",
+        // 錠前：承認を求めている。
+        Attention.NeedsPermission => "M4,7 L12,7 L12,14 L4,14 Z M5,7 L5,5 A3,3 0 0 1 11,5 L11,7 L9.5,7 L9.5,5 A1.5,1.5 0 0 0 6.5,5 L6.5,7 Z",
+        // 吹き出し：返事を待っている。
+        Attention.NeedsInput => "M2,2.5 L14,2.5 L14,11 L8,11 L4.5,14 L4.5,11 L2,11 Z",
+        // 円に ×（くり抜き）。
+        Attention.Error => "M8,1 A7,7 0 1 1 8,15 A7,7 0 1 1 8,1 Z M5.2,4 L8,6.8 L10.8,4 L12,5.2 L9.2,8 L12,10.8 L10.8,12 L8,9.2 L5.2,12 L4,10.8 L6.8,8 L4,5.2 Z",
+        // 円にチェック（くり抜き）。
+        Attention.Done => "M8,1 A7,7 0 1 1 8,15 A7,7 0 1 1 8,1 Z M3.8,8.4 L5,7.2 L7,9.2 L11,5.2 L12.2,6.4 L7,11.6 Z",
+        // 再生：動いている。
+        Attention.Working => "M4.5,2.5 L13,8 L4.5,13.5 Z",
+        // 一時停止：止まって待っている。
+        Attention.Idle => "M4,3 L7,3 L7,13 L4,13 Z M9,3 L12,3 L12,13 L9,13 Z",
+        // 停止：終わった。
+        Attention.Ended => "M3.5,3.5 L12.5,3.5 L12.5,12.5 L3.5,12.5 Z",
+        // 輪：分からない。
+        _ => "M8,1 A7,7 0 1 1 8,15 A7,7 0 1 1 8,1 Z M8,4 A4,4 0 1 0 8,12 A4,4 0 1 0 8,4 Z",
     };
 
     /// <summary>行に付けるスタイルのクラス（例 <c>attention-needs-permission</c>。不明は <c>attention-unknown</c>）。</summary>
