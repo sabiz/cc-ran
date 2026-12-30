@@ -56,6 +56,12 @@ public partial class SessionItemViewModel(SessionRow row, TimeProvider time) : O
     };
 
     /// <summary>状態の記号（色だけに頼らずに区別するため。7 つの状態と「不明」で、すべて違う）。</summary>
+    /// <summary>
+    /// 状態のアイコンの図形（SVG のパス記法、16×16 の座標）。7 つの状態と「不明」で、すべて違う。
+    /// View は <c>IconGeometry</c> で Geometry にして Path に描く。
+    /// </summary>
+    public string AttentionIconPath => throw new NotImplementedException();
+
     public string AttentionGlyph => Row.Attention switch
     {
         Attention.NeedsPermission => "!",

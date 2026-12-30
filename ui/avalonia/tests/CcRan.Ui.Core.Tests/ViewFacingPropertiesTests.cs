@@ -29,12 +29,13 @@ public sealed class ViewFacingPropertiesTests
     }
 
     [Fact]
-    public void Every_attention_has_its_own_glyph()
+    public void Every_attention_has_its_own_icon_path()
     {
-        var glyphs = Enum.GetValues<Attention>().Select(attention => Item(Row(attention)).AttentionGlyph).ToList();
+        var paths = Enum.GetValues<Attention>().Select(attention => Item(Row(attention)).AttentionIconPath).ToList();
 
-        Assert.All(glyphs, glyph => Assert.False(string.IsNullOrWhiteSpace(glyph)));
-        Assert.Equal(glyphs.Count, glyphs.Distinct().Count());
+        Assert.Equal(8, paths.Count);
+        Assert.All(paths, path => Assert.False(string.IsNullOrWhiteSpace(path)));
+        Assert.Equal(paths.Count, paths.Distinct().Count());
     }
 
     [Theory]

@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
 using Avalonia.Headless;
 using Avalonia.Input;
+using ShapePath = Avalonia.Controls.Shapes.Path;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using CcRan.Ui.Core;
@@ -46,11 +47,11 @@ public sealed class SessionListWindowTests
 
     private static Snapshot Ok(params SessionRow[] rows) => new(SnapshotKind.Ok, Healthy, rows);
 
-    private (SessionListWindow Window, SessionListViewModel Vm) Show(Snapshot snapshot, DaemonLauncher? launcher = null, double width = 640)
+    private (SessionListWindow Window, SessionListViewModel Vm) Show(Snapshot snapshot, DaemonLauncher? launcher = null, double width = 640, double height = 600)
     {
         var vm = new SessionListViewModel(_time, launcher);
         vm.Apply(snapshot);
-        var window = new SessionListWindow { DataContext = vm, Width = width, Height = 600 };
+        var window = new SessionListWindow { DataContext = vm, Width = width, Height = height };
         window.Show();
         Layout(window);
         return (window, vm);
@@ -107,7 +108,7 @@ public sealed class SessionListWindowTests
         };
         var (window, _) = Show(Ok(attentions.Select((attention, i) => Row("s" + i, attention, sortRank: i)).ToArray()));
 
-        var icons = FindAll<TextBlock>(window, "AttentionIcon");
+        var icons = FindAll<ShapePath>(window, "AttentionIcon");
         Assert.Equal(7, icons.Count);
         string[] expected =
         [
@@ -119,9 +120,94 @@ public sealed class SessionListWindowTests
             Assert.Contains(expected[i], icons[i].Classes);
         }
 
-        // 色だけに頼らない：記号と文字も 7 つとも違う。
-        Assert.Equal(7, icons.Select(icon => icon.Text).Distinct().Count());
+        // 色だけに頼らない：アイコンの図形があり、状態名も 7 つとも違う（図形が違うことは Core の
+        // Every_attention_has_its_own_icon_path で確かめる）。
+        Assert.All(icons, icon => Assert.NotNull(icon.Data));
         Assert.Equal(7, Texts(window, "AttentionLabel").Distinct().Count());
+    }
+
+    private static readonly (Attention Attention, string Class)[] AllAttentions =
+    [
+        (Attention.NeedsPermission, "attention-needs-permission"), (Attention.NeedsInput, "attention-needs-input"),
+        (Attention.Error, "attention-error"), (Attention.Done, "attention-done"), (Attention.Working, "attention-working"),
+        (Attention.Idle, "attention-idle"), (Attention.Ended, "attention-ended"), (Attention.Unknown, "attention-unknown"),
+    ];
+
+    private (SessionListWindow Window, SessionListViewModel Vm) ShowAllAttentions() =>
+        Show(Ok(AllAttentions.Select((entry, i) => Row("s" + i, entry.Attention, sortRank: i)).ToArray()));
+
+    private static double Left(Visual control, Visual root) => control.TranslatePoint(new Point(0, 0), root)!.Value.X;
+
+    private static double Right(Visual control, Visual root) => control.TranslatePoint(new Point(control.Bounds.Width, 0), root)!.Value.X;
+
+    private static double Top(Visual control, Visual root) => control.TranslatePoint(new Point(0, 0), root)!.Value.Y;
+
+    [AvaloniaFact]
+    public void Each_row_has_a_state_stripe_with_its_class()
+    {
+        var (window, _) = ShowAllAttentions();
+
+        var stripes = FindAll<Border>(window, "StateStripe");
+        Assert.Equal(8, stripes.Count);
+        for (var i = 0; i < 8; i++)
+        {
+            Assert.True(Shown(stripes[i]), $"{AllAttentions[i].Attention} の帯が出ていません");
+            Assert.Contains(AllAttentions[i].Class, stripes[i].Classes);
+        }
+
+        // Unknown の行にもアイコンが出る。
+        Assert.All(FindAll<ShapePath>(window, "AttentionIcon"), icon => Assert.NotNull(icon.Data));
+    }
+
+    [AvaloniaFact]
+    public void Rows_are_separated_not_boxed()
+    {
+        var (window, _) = ShowAllAttentions();
+
+        var rows = FindAll<Border>(window, "SessionRow");
+        Assert.Equal(8, rows.Count);
+        Assert.All(rows, row =>
+        {
+            Assert.Equal(0, row.BorderThickness.Left);
+            Assert.Equal(0, row.BorderThickness.Top);
+            Assert.Equal(0, row.BorderThickness.Right);
+            Assert.True(row.BorderThickness.Bottom > 0);
+        });
+    }
+
+    [AvaloniaFact]
+    public void Elapsed_sits_on_the_name_line_at_the_right_edge()
+    {
+        var (window, _) = Show(Ok(Row("demo")), width: 640);
+
+        var name = Find<TextBlock>(window, "DisplayName");
+        var elapsed = Find<TextBlock>(window, "Elapsed");
+        var row = Find<Border>(window, "SessionRow");
+        Assert.True(Math.Abs(Top(elapsed, window) - Top(name, window)) <= 4, "経過時間が名前と同じ行にありません");
+        Assert.True(Right(row, window) - Right(elapsed, window) <= 24, "経過時間が右端にそろっていません");
+        Assert.True(name.FontSize > Find<TextBlock>(window, "Cwd").FontSize);
+    }
+
+    [AvaloniaFact]
+    public void Name_and_elapsed_do_not_overlap_at_min_width()
+    {
+        var (window, _) = Show(Ok(Row("日本語のセッション名（とても長い名前で、一覧の幅を超えるかもしれない）")), width: 360);
+
+        var name = Find<TextBlock>(window, "DisplayName");
+        var elapsed = Find<TextBlock>(window, "Elapsed");
+        Assert.True(Right(name, window) <= Left(elapsed, window) + 0.5, $"名前の右端 {Right(name, window)} が経過時間の左端 {Left(elapsed, window)} を越えています");
+    }
+
+    [AvaloniaFact]
+    public void Many_rows_scroll_vertically_without_widening()
+    {
+        var rows = Enumerable.Range(0, 50).Select(i => Row($"セッション {i}", sortRank: i, cwd: @"C:\Users\テストユーザー\とても長いディレクトリの名前\" + i)).ToArray();
+        var (window, _) = Show(Ok(rows), width: 480, height: 400);
+
+        Assert.Equal(480, window.Bounds.Width);
+        var scroller = Find<ItemsControl>(window, "SessionList").GetVisualAncestors().OfType<ScrollViewer>().First();
+        Assert.True(scroller.Extent.Height > scroller.Viewport.Height, "50 行でも縦にスクロールしません");
+        Assert.True(scroller.Extent.Width <= scroller.Viewport.Width + 0.5, "横に広がっています");
     }
 
     [AvaloniaFact]
