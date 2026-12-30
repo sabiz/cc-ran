@@ -26,12 +26,22 @@ public sealed class ThemeContrastTests
 
     private static ThemeVariant Variant(string name) => name == "Dark" ? ThemeVariant.Dark : ThemeVariant.Light;
 
-    private static SessionListWindow ShowAllBanners(string theme)
+    // DatabaseMissing で「監視停止中」と「プラグイン未導入」、Unavailable で ErrorText を出す。
+    private static SessionListWindow ShowAllBanners(string theme) =>
+        ShowSnapshots(theme, new Snapshot(SnapshotKind.DatabaseMissing, null, []), new Snapshot(SnapshotKind.Unavailable, null, []));
+
+    // 「バージョン不一致」は単独でしか出ない。
+    private static SessionListWindow ShowContractMismatch(string theme) =>
+        ShowSnapshots(theme, new Snapshot(SnapshotKind.ContractMismatch, new MonitorStatus("2.0", false, null, false), []));
+
+    private static SessionListWindow ShowSnapshots(string theme, params Snapshot[] snapshots)
     {
         var vm = new SessionListViewModel(new FakeTimeProvider());
-        // DatabaseMissing で「監視停止中」と「プラグイン未導入」、Unavailable で ErrorText を出す。
-        vm.Apply(new Snapshot(SnapshotKind.DatabaseMissing, null, []));
-        vm.Apply(new Snapshot(SnapshotKind.Unavailable, null, []));
+        foreach (var snapshot in snapshots)
+        {
+            vm.Apply(snapshot);
+        }
+
         var window = new SessionListWindow { DataContext = vm, Width = 640, Height = 600, RequestedThemeVariant = Variant(theme) };
         window.Show();
         Dispatcher.UIThread.RunJobs();
@@ -73,11 +83,17 @@ public sealed class ThemeContrastTests
     [MemberData(nameof(Themes))]
     public void Banner_text_is_readable(string theme)
     {
-        var window = ShowAllBanners(theme);
-        var windowBackground = WindowBackground(window);
-
-        foreach (var name in new[] { "MonitorStoppedBanner", "PluginMissingBanner", "ContractMismatchBanner" })
+        // バナーの中身はテンプレートで、表示しているときだけ作られる。表示した状態で見る。
+        var shown = new[]
         {
+            (ShowAllBanners(theme), "MonitorStoppedBanner"),
+            (ShowAllBanners(theme), "PluginMissingBanner"),
+            (ShowContractMismatch(theme), "ContractMismatchBanner"),
+        };
+
+        foreach (var (window, name) in shown)
+        {
+            var windowBackground = WindowBackground(window);
             var banner = window.GetVisualDescendants().OfType<Border>().Single(border => border.Name == name);
             var background = Over(Solid(banner.Background, name + " の背景"), windowBackground);
             // ボタンの中の文字はボタン自身の背景の上にあるので、ここでは見ない。
@@ -90,6 +106,10 @@ public sealed class ThemeContrastTests
                 var ratio = Contrast(Over(Solid(text.Foreground, name + " の文字"), background), background);
                 Assert.True(ratio >= MinimumContrast, $"{theme}：{name} の「{text.Text}」のコントラスト比が {ratio:0.00}");
             }
+
+            var icon = banner.GetVisualDescendants().OfType<ShapePath>().Single(path => path.Name == "BannerIcon");
+            var iconRatio = Contrast(Over(Solid(icon.Fill, name + " のアイコン"), background), background);
+            Assert.True(iconRatio >= MinimumNonTextContrast, $"{theme}：{name} のアイコンのコントラスト比が {iconRatio:0.00}");
         }
     }
 
