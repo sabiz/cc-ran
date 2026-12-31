@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using Avalonia.Controls;
+using Avalonia.Input.Platform;
 using CcRan.Ui.Core;
 
 namespace CcRan.Ui;
@@ -15,7 +16,51 @@ namespace CcRan.Ui;
 /// </summary>
 public sealed class DesktopSessionActions(Func<TopLevel?> topLevel, Func<ProcessStartInfo, string?>? start = null) : ISessionActions
 {
-    public bool TryOpenFolder(string path, out string? error) => throw new NotImplementedException($"start: {start is not null}");
+    private readonly Func<ProcessStartInfo, string?> _start = start ?? StartProcess;
 
-    public bool TryCopyText(string text, out string? error) => throw new NotImplementedException($"topLevel: {topLevel is not null}");
+    private static string FileManager =>
+        OperatingSystem.IsWindows() ? "explorer.exe" : OperatingSystem.IsMacOS() ? "open" : "xdg-open";
+
+    public bool TryOpenFolder(string path, out string? error)
+    {
+        if (!Directory.Exists(path))
+        {
+            error = "フォルダが見つかりません：" + path;
+            return false;
+        }
+
+        var info = new ProcessStartInfo(FileManager) { UseShellExecute = false, CreateNoWindow = true };
+        info.ArgumentList.Add(path);
+        var failure = _start(info);
+        error = failure is null ? null : $"フォルダを開けません：{path}（{failure}）";
+        return failure is null;
+    }
+
+    public bool TryCopyText(string text, out string? error)
+    {
+        var clipboard = topLevel()?.Clipboard;
+        if (clipboard is null)
+        {
+            error = "一覧ウィンドウが開いていないので、コピーできません。";
+            return false;
+        }
+
+        // 待たない。失敗しても例外を表に出さない（まれで、利用者はもう一度押せばよい）。
+        _ = clipboard.SetTextAsync(text).ContinueWith(task => _ = task.Exception, TaskContinuationOptions.OnlyOnFaulted);
+        error = null;
+        return true;
+    }
+
+    private static string? StartProcess(ProcessStartInfo info)
+    {
+        try
+        {
+            using var process = Process.Start(info);
+            return process is null ? $"{info.FileName} を起動できませんでした。" : null;
+        }
+        catch (Exception ex)
+        {
+            return ex.Message;
+        }
+    }
 }

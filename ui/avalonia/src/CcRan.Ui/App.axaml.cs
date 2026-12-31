@@ -39,8 +39,11 @@ public partial class App : Application
             OperatingSystem.IsWindows(),
             Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
 
-        var vm = new SessionListViewModel(time, new DaemonLauncher(new ProcessStarter(), dataDir));
-        var tray = new TrayController(vm, () => new SessionListWindow { DataContext = vm }, () => desktop.Shutdown());
+        // 行の操作のコピーは、開いている一覧ウィンドウのクリップボードを使う。
+        SessionListWindow? window = null;
+        var actions = new DesktopSessionActions(() => window);
+        var vm = new SessionListViewModel(time, new DaemonLauncher(new ProcessStarter(), dataDir), actions);
+        var tray = new TrayController(vm, () => window = new SessionListWindow { DataContext = vm }, () => desktop.Shutdown());
         TrayIcon.SetIcons(this, [tray.Icon]);
 
         // 経過時間の表示を進める（DB の内容が変わらなくても、時間は進む）。

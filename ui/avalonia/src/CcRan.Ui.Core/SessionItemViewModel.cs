@@ -7,10 +7,15 @@ namespace CcRan.Ui.Core;
 public partial class SessionItemViewModel(SessionRow row, TimeProvider time, SessionListViewModel? owner = null) : ObservableObject
 {
     /// <summary>「フォルダを開く」（行の左クリックと、右クリックのメニュー）。owner と cwd がなければ実行できない。</summary>
-    public IRelayCommand OpenFolderCommand => throw new NotImplementedException($"owner: {owner is not null}");
+    public IRelayCommand OpenFolderCommand => _openFolderCommand ??= new RelayCommand(() => owner?.OpenFolder(this), CanRunActions);
 
     /// <summary>「パスをコピー」（右クリックのメニュー）。owner と cwd がなければ実行できない。</summary>
-    public IRelayCommand CopyPathCommand => throw new NotImplementedException();
+    public IRelayCommand CopyPathCommand => _copyPathCommand ??= new RelayCommand(() => owner?.CopyPath(this), CanRunActions);
+
+    private RelayCommand? _openFolderCommand;
+    private RelayCommand? _copyPathCommand;
+
+    private bool CanRunActions() => owner is { CanRunRowActions: true } && !string.IsNullOrEmpty(Cwd);
 
     private string _elapsedText = FormatElapsed(time.GetUtcNow().ToUnixTimeMilliseconds() - row.AttentionSince);
 

@@ -26,6 +26,9 @@ public partial class SessionListViewModel(TimeProvider time, DaemonLauncher? lau
     /// <summary>DB を読めなかったときの <see cref="LastError"/>。</summary>
     public const string ReadErrorMessage = "DB を読めません。次の読み取りでまた試します。";
 
+    /// <summary>行の操作が理由なしで失敗したときの <see cref="LastError"/>。</summary>
+    public const string ActionErrorMessage = "操作できませんでした。";
+
     private int _badgeCount;
     private Attention? _topAttention;
     private IReadOnlyList<BannerKind> _banners = [];
@@ -33,6 +36,7 @@ public partial class SessionListViewModel(TimeProvider time, DaemonLauncher? lau
     private string? _lastError;
     private string? _readError;
     private string? _launchError;
+    private string? _actionError;
 
     public ObservableCollection<SessionItemViewModel> Sessions { get; } = [];
 
@@ -72,7 +76,7 @@ public partial class SessionListViewModel(TimeProvider time, DaemonLauncher? lau
         Sessions.Clear();
         foreach (var row in rows)
         {
-            Sessions.Add(new SessionItemViewModel(row, time));
+            Sessions.Add(new SessionItemViewModel(row, time, this));
         }
 
         var counted = rows.Where(row => IsCounted(row.Attention)).ToList();
@@ -98,10 +102,31 @@ public partial class SessionListViewModel(TimeProvider time, DaemonLauncher? lau
     public IRelayCommand StartDaemonCommand => _startDaemonCommand ??= new RelayCommand(StartDaemon, () => launcher is not null);
 
     /// <summary>行の cwd をファイルマネージャーで開く。actions か cwd がなければ何もしない。</summary>
-    public void OpenFolder(SessionItemViewModel item) => throw new NotImplementedException($"actions: {actions is not null}");
+    public void OpenFolder(SessionItemViewModel item)
+    {
+        if (actions is not null && !string.IsNullOrEmpty(item.Cwd))
+        {
+            SetActionResult(actions.TryOpenFolder(item.Cwd, out var error), error);
+        }
+    }
 
     /// <summary>行の cwd をクリップボードに入れる。actions か cwd がなければ何もしない。</summary>
-    public void CopyPath(SessionItemViewModel item) => throw new NotImplementedException();
+    public void CopyPath(SessionItemViewModel item)
+    {
+        if (actions is not null && !string.IsNullOrEmpty(item.Cwd))
+        {
+            SetActionResult(actions.TryCopyText(item.Cwd, out var error), error);
+        }
+    }
+
+    /// <summary>行の操作ができるか（actions があるか）。行のコマンドが使う。</summary>
+    internal bool CanRunRowActions => actions is not null;
+
+    private void SetActionResult(bool succeeded, string? error)
+    {
+        _actionError = succeeded ? null : error ?? ActionErrorMessage;
+        UpdateLastError();
+    }
 
     /// <summary>各行の経過時間の表示を更新する。</summary>
     public void Tick()
@@ -123,10 +148,10 @@ public partial class SessionListViewModel(TimeProvider time, DaemonLauncher? lau
         UpdateLastError();
     }
 
-    /// <summary>読み取りのエラーを優先して出す。</summary>
+    /// <summary>読み取りのエラー、daemon の起動のエラー、行の操作のエラーの順に優先して出す。</summary>
     private void UpdateLastError()
     {
-        if (SetProperty(ref _lastError, _readError ?? _launchError, nameof(LastError)))
+        if (SetProperty(ref _lastError, _readError ?? _launchError ?? _actionError, nameof(LastError)))
         {
             OnPropertyChanged(nameof(HasError));
         }

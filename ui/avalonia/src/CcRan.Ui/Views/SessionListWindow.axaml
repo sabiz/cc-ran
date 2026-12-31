@@ -168,7 +168,14 @@
         <ItemsControl x:Name="SessionList" ItemsSource="{Binding Sessions}" Margin="0,4,0,8">
           <ItemsControl.ItemTemplate>
             <DataTemplate x:DataType="core:SessionItemViewModel">
-              <Border x:Name="SessionRow" Classes="session-row" BorderThickness="0,0,0,1">
+              <!-- 左クリックで作業フォルダを開く。右クリックでメニュー。 -->
+              <Border x:Name="SessionRow" Classes="session-row" BorderThickness="0,0,0,1" Cursor="Hand" Tapped="OnRowTapped">
+                <Border.ContextMenu>
+                  <ContextMenu>
+                    <MenuItem Header="フォルダを開く" Command="{Binding OpenFolderCommand}" />
+                    <MenuItem Header="パスをコピー" Command="{Binding CopyPathCommand}" />
+                  </ContextMenu>
+                </Border.ContextMenu>
                 <Grid ColumnDefinitions="4,Auto,*">
                   <Border x:Name="StateStripe" views:StateClass.Name="{Binding AttentionClass}" />
 
