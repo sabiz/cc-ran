@@ -288,6 +288,27 @@
 
 ---
 
+### Task 6: 行のクリック（2026-12-31 追加）
+
+**Files:**
+- 作成：`ui/avalonia/src/CcRan.Ui.Core/SessionActions.cs`（`ISessionActions`）、`ui/avalonia/src/CcRan.Ui/DesktopSessionActions.cs`
+- 変更：`SessionItemViewModel.cs`、`SessionListViewModel.cs`、`Views/SessionListWindow.axaml(.cs)`、`App.axaml.cs`
+- テスト：`tests/CcRan.Ui.Core.Tests/SessionActionsTests.cs`、`tests/CcRan.Ui.Tests/SessionListWindowTests.cs`、`tests/CcRan.Ui.Tests/DesktopSessionActionsTests.cs`
+
+**Interfaces:**
+- `ISessionActions`（Core）：`bool TryOpenFolder(string path, out string? error)`、`bool TryCopyText(string text, out string? error)`。例外は出さない。
+- `SessionListViewModel(TimeProvider time, DaemonLauncher? launcher = null, ISessionActions? actions = null)`。`OpenFolder(SessionItemViewModel)`、`CopyPath(SessionItemViewModel)`。失敗は `LastError` に出す（読み取り → daemon の起動 → 行の操作の順に優先）。次の行の操作の成功で消す。
+- `SessionItemViewModel(SessionRow row, TimeProvider time, SessionListViewModel? owner = null)`。`OpenFolderCommand`、`CopyPathCommand`（owner と cwd がなければ実行できない）。
+- `DesktopSessionActions(Func<TopLevel?> topLevel, Func<ProcessStartInfo, string?>? start = null)`（UI）。フォルダがなければ「フォルダが見つかりません：<path>」。Windows は `explorer.exe`、Mac は `open`、Linux は `xdg-open` に、パスを 1 つの引数で渡す。コピーは `TopLevel.Clipboard`。
+- 行の `Border SessionRow`：左クリック（`Tapped`）で `OpenFolderCommand`。`ContextMenu` に「フォルダを開く」「パスをコピー」。`Cursor` は Hand。
+
+- [ ] **Step 1 [Claude]: テストとスケルトンを書く**
+- [ ] **Step 2 [Claude]: RED を確かめてコミットする**（`test(RED): row click actions`）
+- [ ] **Step 3 [User]: 実装する**
+- [ ] **Step 4 [Claude]: GREEN を確かめる**（`cd ui/avalonia; dotnet test`）
+
+---
+
 ## 最後の確認
 
 - [ ] **[Claude]** `cd ui/avalonia; dotnet test`
