@@ -595,4 +595,39 @@ public sealed class SessionListWindowTests
 
         Assert.NotNull(FindAll<Border>(window, "SessionRow")[0].Cursor);
     }
+
+    [AvaloniaFact]
+    public void Row_menu_stays_open_across_a_heartbeat()
+    {
+        var (window, vm) = Show(Ok(Row("a", cwd: "/work/a"), Row("b", cwd: "/work/b")), actions: new RecordingSessionActions());
+        var row = FindAll<Border>(window, "SessionRow")[1];
+        var menu = row.ContextMenu!;
+        menu.Open(row);
+        Layout(window);
+        Assert.True(menu.IsOpen);
+
+        // daemon の heartbeat だけが進んだ読み取り（行の中身は同じ）。
+        vm.Apply(new Snapshot(SnapshotKind.Ok, Healthy with { DaemonHeartbeatAt = Now + 2_000 },
+            [Row("a", cwd: "/work/a"), Row("b", cwd: "/work/b")]));
+        Layout(window);
+
+        Assert.True(menu.IsOpen, "heartbeat の更新でメニューが閉じました");
+        Assert.Same(row, FindAll<Border>(window, "SessionRow")[1]);
+        menu.Close();
+    }
+
+    [AvaloniaFact]
+    public void Row_content_follows_a_change_in_place()
+    {
+        var (window, vm) = Show(Ok(Row("a", Attention.Working)));
+        var row = FindAll<Border>(window, "SessionRow")[0];
+
+        vm.Apply(Ok(Row("a", Attention.NeedsInput)));
+        Layout(window);
+
+        Assert.Same(row, FindAll<Border>(window, "SessionRow")[0]);
+        Assert.Equal("入力待ち", Find<TextBlock>(row, "AttentionLabel").Text);
+        Assert.Contains("attention-needs-input", Find<ShapePath>(row, "AttentionIcon").Classes);
+        Assert.DoesNotContain("attention-working", Find<ShapePath>(row, "AttentionIcon").Classes);
+    }
 }

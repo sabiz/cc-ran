@@ -341,3 +341,96 @@ public sealed class SessionListViewModelTests
         Assert.Equal(Attention.Working, item.Attention);
     }
 }
+
+/// <summary>読み取りのたびに行を作り直さず、同じセッションの行は同じ ViewModel のまま中身を変える（右クリックのメニューやマウスの位置が消えないように）。</summary>
+public sealed class SessionListReconcileTests
+{
+    private const long Now = 1_800_000_100_000;
+
+    private readonly FakeTimeProvider _time = new(DateTimeOffset.FromUnixTimeMilliseconds(Now));
+
+    private static SessionRow Row(string id, Attention attention = Attention.Working, long attentionSince = Now) =>
+        new(id, "local", id, "/work/" + id, SessionKind.Interactive, attention, attentionSince, null, null, null,
+            ContextLevel.Ok, WindowSource.Builtin, "claude-opus-5-5", attentionSince, 0);
+
+    private static Snapshot Ok(long heartbeat, params SessionRow[] rows) =>
+        new(SnapshotKind.Ok, new MonitorStatus("1.0", true, heartbeat, true), rows);
+
+    [Fact]
+    public void Same_sessions_keep_their_items()
+    {
+        var vm = new SessionListViewModel(_time);
+        vm.Apply(Ok(Now, Row("a"), Row("b")));
+        var before = vm.Sessions.ToList();
+
+        vm.Apply(Ok(Now + 2_000, Row("a"), Row("b")));
+
+        Assert.Same(before[0], vm.Sessions[0]);
+        Assert.Same(before[1], vm.Sessions[1]);
+    }
+
+    [Fact]
+    public void A_changed_row_updates_its_item_and_notifies()
+    {
+        var vm = new SessionListViewModel(_time);
+        vm.Apply(Ok(Now, Row("a", Attention.Working, Now - 60_000)));
+        var item = vm.Sessions[0];
+        var changed = new List<string?>();
+        item.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+
+        vm.Apply(Ok(Now, Row("a", Attention.NeedsInput, Now - 5_000)));
+
+        Assert.Same(item, vm.Sessions[0]);
+        Assert.Equal(Attention.NeedsInput, item.Attention);
+        Assert.Equal("入力待ち", item.AttentionLabel);
+        Assert.Equal("5秒", item.ElapsedText);
+        Assert.NotEmpty(changed);
+    }
+
+    [Fact]
+    public void A_row_that_gains_a_cwd_tells_its_commands()
+    {
+        var vm = new SessionListViewModel(_time, actions: new RecordingActions());
+        vm.Apply(Ok(Now, Row("a") with { Cwd = null }));
+        var item = vm.Sessions[0];
+        Assert.False(item.OpenFolderCommand.CanExecute(null));
+        var raised = new List<string>();
+        item.OpenFolderCommand.CanExecuteChanged += (_, _) => raised.Add("open");
+        item.CopyPathCommand.CanExecuteChanged += (_, _) => raised.Add("copy");
+
+        vm.Apply(Ok(Now, Row("a")));
+
+        Assert.Equal(["open", "copy"], raised);
+        Assert.True(item.OpenFolderCommand.CanExecute(null));
+        Assert.True(item.CopyPathCommand.CanExecute(null));
+    }
+
+    [Fact]
+    public void An_unchanged_row_does_not_notify()
+    {
+        var vm = new SessionListViewModel(_time);
+        vm.Apply(Ok(Now, Row("a")));
+        var changed = new List<string?>();
+        vm.Sessions[0].PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+
+        vm.Apply(Ok(Now + 2_000, Row("a")));
+
+        Assert.Empty(changed);
+    }
+
+    [Fact]
+    public void Rows_follow_order_additions_and_removals()
+    {
+        var vm = new SessionListViewModel(_time);
+        vm.Apply(Ok(Now, Row("a"), Row("b"), Row("c")));
+        var a = vm.Sessions[0];
+
+        vm.Apply(Ok(Now, Row("c"), Row("a"), Row("d")));
+
+        Assert.Equal(["c", "a", "d"], vm.Sessions.Select(item => item.SessionId));
+        Assert.Same(a, vm.Sessions[1]);
+
+        vm.Apply(Ok(Now));
+        Assert.Empty(vm.Sessions);
+    }
+}
