@@ -423,20 +423,34 @@ pub const Store = struct {
     /// heartbeat があり、`now - daemon_heartbeat_at <= daemon_stale_ms` で、`daemon_pid` があれば、その pid と開始時刻（arena で確保）。
     /// なければ null。何も書かない。
     pub fn liveDaemon(self: *Store, arena: std.mem.Allocator, now: i64) !?DaemonOwner {
-        _ = self;
-        _ = arena;
-        _ = now;
-        @panic("TODO");
+        var stmt = try Stmt.prepare(self.db, "SELECT daemon_pid, daemon_proc_start, daemon_heartbeat_at, daemon_stale_ms FROM monitor_state WHERE id = 1");
+        defer stmt.deinit();
+        if (!try stmt.step()) return error.SqliteFailed;
+        const pid = stmt.optInt(0) orelse return null;
+        const at = stmt.optInt(2) orelse return null;
+        // ちょうど daemon_stale_ms なら、まだ生きているとみなす（tryAcquireDaemonLock と同じ境界）。
+        if (now - at > stmt.int(3)) return null;
+        return .{ .pid = pid, .proc_start = try stmt.optText(arena, 1) };
     }
 
     /// 止める印（設計メモ「daemon の停止・再起動」）。1 つのトランザクションで liveDaemon と同じ判定をし、
     /// 動いていれば daemon_pid、daemon_proc_start、daemon_heartbeat_at を NULL にして、元の持ち主を返す。
     /// daemon の次の heartbeat は pid が合わずに失敗し、daemon は自分で終わる。動いていなければ何も書かずに null。
     pub fn requestDaemonStop(self: *Store, arena: std.mem.Allocator, now: i64) !?DaemonOwner {
-        _ = self;
-        _ = arena;
-        _ = now;
-        @panic("TODO");
+        try self.begin();
+        errdefer self.rollback();
+
+        const owner = try self.liveDaemon(arena, now) orelse {
+            self.rollback();
+            return null;
+        };
+        {
+            var stmt = try Stmt.prepare(self.db, "UPDATE monitor_state SET daemon_pid = NULL, daemon_proc_start = NULL, daemon_heartbeat_at = NULL WHERE id = 1");
+            defer stmt.deinit();
+            _ = try stmt.step();
+        }
+        try self.commit();
+        return owner;
     }
 
     pub fn heartbeat(self: *Store, pid: i64, now: i64) !bool {
