@@ -136,6 +136,9 @@ public partial class SessionListViewModel(TimeProvider time, DaemonLauncher? lau
     /// <summary>「daemon を起動」。launcher がなければ実行できない。</summary>
     public IRelayCommand StartDaemonCommand => _startDaemonCommand ??= new RelayCommand(StartDaemon, () => launcher is not null);
 
+    /// <summary>「daemon を再起動」。launcher がなければ実行できない。失敗は「daemon を起動」と同じく <see cref="LastError"/> に出す。</summary>
+    public IRelayCommand RestartDaemonCommand => throw new NotImplementedException("RestartDaemonCommand");
+
     /// <summary>行の cwd をファイルマネージャーで開く。actions か cwd がなければ何もしない。</summary>
     public void OpenFolder(SessionItemViewModel item)
     {

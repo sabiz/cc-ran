@@ -95,6 +95,52 @@ public sealed class DaemonLauncherTests : IDisposable
     }
 
     [Fact]
+    public void Restart_runs_cc_ran_daemon_restart_in_data_dir()
+    {
+        Directory.CreateDirectory(_root);
+        var starter = new FakeStarter();
+
+        Assert.True(new DaemonLauncher(starter, _root).TryRestart(out var error));
+
+        Assert.Null(error);
+        Assert.Equal([("cc-ran", "daemon restart", _root)], starter.Calls);
+    }
+
+    [Fact]
+    public void Restart_creates_data_dir_if_missing_but_not_the_database()
+    {
+        var dataDir = Path.Combine(_root, "nested", "cc-ran");
+
+        new DaemonLauncher(new FakeStarter(), dataDir).TryRestart(out _);
+
+        Assert.True(Directory.Exists(dataDir));
+        Assert.Empty(Directory.EnumerateFileSystemEntries(dataDir));
+    }
+
+    [Fact]
+    public void Restart_failure_is_reported_with_the_reason_and_the_PATH_guidance()
+    {
+        var starter = new FakeStarter(succeed: false, failure: "指定されたファイルが見つかりません。");
+
+        Assert.False(new DaemonLauncher(starter, _root).TryRestart(out var error));
+
+        Assert.NotNull(error);
+        Assert.Contains("指定されたファイルが見つかりません。", error);
+        Assert.Contains("PATH", error);
+        Assert.Contains(OperatingSystem.IsWindows() ? @"%LOCALAPPDATA%\cc-ran\bin" : "~/.local/bin", error);
+    }
+
+    [Fact]
+    public void Restart_with_a_starter_that_throws_is_reported_not_thrown()
+    {
+        var starter = new FakeStarter { Throws = true };
+
+        Assert.False(new DaemonLauncher(starter, _root).TryRestart(out var error));
+
+        Assert.Contains("starter exploded", error);
+    }
+
+    [Fact]
     public void Real_starter_reports_missing_executable()
     {
         Directory.CreateDirectory(_root);
@@ -229,5 +275,75 @@ internal sealed class FakeStarterSequence(params bool[] results) : IProcessStart
         var ok = results[Math.Min(_next++, results.Length - 1)];
         error = ok ? null : "failed";
         return ok;
+    }
+}
+
+public sealed class RestartDaemonCommandTests
+{
+    private readonly FakeTimeProvider _time = new(DateTimeOffset.FromUnixTimeMilliseconds(1_800_000_000_000));
+    private static readonly string DataDir = Path.Combine(Path.GetTempPath(), "cc-ran-ui-tests", "restart-daemon");
+
+    private static Snapshot Healthy(bool daemonAlive) =>
+        new(SnapshotKind.Ok, new MonitorStatus("1.0", daemonAlive, 1, true), []);
+
+    [Fact]
+    public void RestartDaemonCommand_runs_daemon_restart()
+    {
+        var starter = new FakeStarter();
+        var vm = new SessionListViewModel(_time, new DaemonLauncher(starter, DataDir));
+
+        Assert.True(vm.RestartDaemonCommand.CanExecute(null));
+        vm.RestartDaemonCommand.Execute(null);
+
+        Assert.Equal([("cc-ran", "daemon restart", DataDir)], starter.Calls);
+        Assert.Null(vm.LastError);
+    }
+
+    [Fact]
+    public void Without_a_launcher_the_command_cannot_run()
+    {
+        var vm = new SessionListViewModel(_time);
+
+        Assert.False(vm.RestartDaemonCommand.CanExecute(null));
+        vm.RestartDaemonCommand.Execute(null);
+        Assert.Null(vm.LastError);
+    }
+
+    [Fact]
+    public void Failure_shows_in_LastError_and_success_clears_it()
+    {
+        var starter = new FakeStarterSequence(false, true);
+        var vm = new SessionListViewModel(_time, new DaemonLauncher(starter, DataDir));
+
+        vm.RestartDaemonCommand.Execute(null);
+        Assert.Contains("PATH", vm.LastError);
+
+        vm.RestartDaemonCommand.Execute(null);
+        Assert.Null(vm.LastError);
+    }
+
+    [Fact]
+    public void A_restart_error_survives_polls_while_the_daemon_is_stopped_and_clears_once_alive()
+    {
+        var vm = new SessionListViewModel(_time, new DaemonLauncher(new FakeStarter(succeed: false, failure: "not found"), DataDir));
+        vm.RestartDaemonCommand.Execute(null);
+
+        vm.Apply(Healthy(daemonAlive: false));
+        Assert.Contains("PATH", vm.LastError);
+
+        vm.Apply(Healthy(daemonAlive: true));
+        Assert.Null(vm.LastError);
+    }
+
+    [Fact]
+    public void A_restart_error_is_notified()
+    {
+        var vm = new SessionListViewModel(_time, new DaemonLauncher(new FakeStarter(succeed: false, failure: "not found"), DataDir));
+        var changed = new List<string?>();
+        vm.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+
+        vm.RestartDaemonCommand.Execute(null);
+
+        Assert.Contains(nameof(SessionListViewModel.LastError), changed);
     }
 }

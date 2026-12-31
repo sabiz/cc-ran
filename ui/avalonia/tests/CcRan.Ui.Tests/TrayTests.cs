@@ -253,14 +253,15 @@ public sealed class TrayControllerTests
     }
 
     [AvaloniaFact]
-    public void Menu_has_open_start_quit()
+    public void Menu_has_open_start_restart_quit()
     {
         using var h = Make();
 
         Assert.Equal(
-            ["一覧を開く", "daemon を起動", "終了"],
+            ["一覧を開く", "daemon を起動", "daemon を再起動", "終了"],
             h.Controller.Icon.Menu!.Items.OfType<NativeMenuItem>().Select(item => item.Header));
         Assert.Same(h.Vm.StartDaemonCommand, MenuItem(h.Controller, "daemon を起動").Command);
+        Assert.Same(h.Vm.RestartDaemonCommand, MenuItem(h.Controller, "daemon を再起動").Command);
     }
 
     [AvaloniaFact]

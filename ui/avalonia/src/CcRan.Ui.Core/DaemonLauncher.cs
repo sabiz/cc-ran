@@ -59,6 +59,9 @@ public sealed class DaemonLauncher(IProcessStarter starter, string dataDir)
     /// <summary>コマンドの引数。</summary>
     public const string Arguments = "daemon";
 
+    /// <summary>「daemon を再起動」の引数（<c>cc-ran daemon restart</c>）。</summary>
+    public const string RestartArguments = "daemon restart";
+
     /// <summary>cc-ran を置く場所（spec §6.1）。</summary>
     private static string InstallPlace => OperatingSystem.IsWindows() ? @"%LOCALAPPDATA%\cc-ran\bin" : "~/.local/bin";
 
@@ -91,4 +94,8 @@ public sealed class DaemonLauncher(IProcessStarter starter, string dataDir)
         error = $"cc-ran daemon を起動できません（{reason}）。cc-ran を {InstallPlace} に置いて、PATH に追加してください。";
         return false;
     }
+
+    /// <summary>「daemon を再起動」。<c>cc-ran daemon restart</c> を、<see cref="TryStart"/> と同じ方法で起動する（終わるのは待たない）。</summary>
+    public bool TryRestart(out string? error) =>
+        throw new NotImplementedException($"TryRestart in {dataDir} with {starter}");
 }
