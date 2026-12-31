@@ -421,6 +421,16 @@ public sealed class SessionListWindowTests
     }
 
     [AvaloniaFact]
+    public void Window_cannot_be_maximized_but_can_be_resized_and_minimized()
+    {
+        var (window, _) = Show(Ok());
+
+        Assert.False(window.CanMaximize);
+        Assert.True(window.CanResize);
+        Assert.True(window.CanMinimize);
+    }
+
+    [AvaloniaFact]
     public void Title_bar_is_draggable_and_shows_the_name()
     {
         var (window, _) = Show(Ok());
