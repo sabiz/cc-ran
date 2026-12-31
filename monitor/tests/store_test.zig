@@ -1010,3 +1010,117 @@ test "store.monitorView: follows the heartbeat, hooks_seen and last_hook_at" {
 comptime {
     std.testing.refAllDecls(cc_ran.store);
 }
+
+// ---------------------------------------------------------------------------
+// 止める印（daemon の停止・再起動）
+// ---------------------------------------------------------------------------
+
+const DaemonOwner = cc_ran.store.DaemonOwner;
+
+fn expectOwner(expected_pid: i64, expected_start: ?[]const u8, actual: ?DaemonOwner) !void {
+    const owner = actual orelse return error.NoOwner;
+    try std.testing.expectEqual(expected_pid, owner.pid);
+    if (expected_start) |start| {
+        try std.testing.expectEqualStrings(start, owner.proc_start orelse return error.NoProcStart);
+    } else {
+        try std.testing.expectEqual(@as(?[]const u8, null), owner.proc_start);
+    }
+}
+
+test "store.requestDaemonStop: a live daemon is cleared and returned" {
+    var t = try TestDb.init(null);
+    defer t.deinit();
+    var store = try t.openReady();
+    defer store.close();
+    try std.testing.expect(try store.tryAcquireDaemonLock(4242, "t0", t0));
+
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    try expectOwner(4242, "t0", try store.requestDaemonStop(arena_state.allocator(), t0 + 1_000));
+
+    var raw = try t.raw();
+    defer raw.close();
+    try std.testing.expectEqual(@as(?i64, null), try raw.int("SELECT daemon_pid FROM monitor_state"));
+    try std.testing.expectEqual(@as(?[]const u8, null), try raw.text(arena_state.allocator(), "SELECT daemon_proc_start FROM monitor_state"));
+    try std.testing.expectEqual(@as(?i64, null), try raw.int("SELECT daemon_heartbeat_at FROM monitor_state"));
+    try std.testing.expectEqual(@as(?i64, 0), try raw.int("SELECT daemon_alive FROM v_monitor"));
+}
+
+test "store.requestDaemonStop: the daemon's next heartbeat fails" {
+    var t = try TestDb.init(null);
+    defer t.deinit();
+    var store = try t.openReady();
+    defer store.close();
+    try std.testing.expect(try store.tryAcquireDaemonLock(4242, "t0", t0));
+
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    _ = try store.requestDaemonStop(arena_state.allocator(), t0 + 1_000);
+
+    try std.testing.expect(!try store.heartbeat(4242, t0 + 2_000));
+}
+
+test "store.requestDaemonStop: a stale or missing heartbeat changes nothing" {
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+
+    // heartbeat がない（一度も起動していない）。
+    {
+        var t = try TestDb.init(null);
+        defer t.deinit();
+        var store = try t.openReady();
+        defer store.close();
+        try std.testing.expectEqual(@as(?DaemonOwner, null), try store.requestDaemonStop(arena, t0));
+        var raw = try t.raw();
+        defer raw.close();
+        try std.testing.expectEqual(@as(?i64, null), try raw.int("SELECT daemon_heartbeat_at FROM monitor_state"));
+    }
+
+    // heartbeat が daemon_stale_ms（既定 10 秒）より古い。
+    {
+        var t = try TestDb.init(null);
+        defer t.deinit();
+        var store = try t.openReady();
+        defer store.close();
+        try std.testing.expect(try store.tryAcquireDaemonLock(4242, "t0", t0));
+        try std.testing.expectEqual(@as(?DaemonOwner, null), try store.requestDaemonStop(arena, t0 + 10_001));
+        var raw = try t.raw();
+        defer raw.close();
+        try std.testing.expectEqual(@as(?i64, 4242), try raw.int("SELECT daemon_pid FROM monitor_state"));
+        try std.testing.expectEqual(@as(?i64, t0), try raw.int("SELECT daemon_heartbeat_at FROM monitor_state"));
+    }
+}
+
+test "store.requestDaemonStop: exactly daemon_stale_ms old still counts as live" {
+    var t = try TestDb.init(null);
+    defer t.deinit();
+    var store = try t.openReady();
+    defer store.close();
+    try std.testing.expect(try store.tryAcquireDaemonLock(4242, null, t0));
+
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    try expectOwner(4242, null, try store.requestDaemonStop(arena_state.allocator(), t0 + 10_000));
+}
+
+test "store.liveDaemon: it reports the owner without writing" {
+    var t = try TestDb.init(null);
+    defer t.deinit();
+    var store = try t.openReady();
+    defer store.close();
+
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    try std.testing.expectEqual(@as(?DaemonOwner, null), try store.liveDaemon(arena, t0));
+
+    try std.testing.expect(try store.tryAcquireDaemonLock(4242, "t0", t0));
+    try expectOwner(4242, "t0", try store.liveDaemon(arena, t0 + 10_000));
+    try std.testing.expectEqual(@as(?DaemonOwner, null), try store.liveDaemon(arena, t0 + 10_001));
+
+    var raw = try t.raw();
+    defer raw.close();
+    try std.testing.expectEqual(@as(?i64, 4242), try raw.int("SELECT daemon_pid FROM monitor_state"));
+    try std.testing.expectEqual(@as(?i64, t0), try raw.int("SELECT daemon_heartbeat_at FROM monitor_state"));
+}

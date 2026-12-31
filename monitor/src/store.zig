@@ -44,6 +44,9 @@ pub const SessionRow = struct {
     sort_rank: i64,
 };
 
+/// 動いている daemon（monitor_state の持ち主）。proc_start は呼び出し側の arena で確保したもの。
+pub const DaemonOwner = struct { pid: i64, proc_start: ?[]const u8 };
+
 /// v_sessions の 1 行のうち、`cc-ran status` が表示するもの。文字列は arena で確保したもの。
 pub const SessionView = struct {
     session_id: []const u8,
@@ -417,6 +420,25 @@ pub const Store = struct {
 
     /// 記録された daemon_pid が pid のときだけ heartbeat を now にして true。
     /// 別の pid にロックを奪われていたら、何も書かずに false。
+    /// heartbeat があり、`now - daemon_heartbeat_at <= daemon_stale_ms` で、`daemon_pid` があれば、その pid と開始時刻（arena で確保）。
+    /// なければ null。何も書かない。
+    pub fn liveDaemon(self: *Store, arena: std.mem.Allocator, now: i64) !?DaemonOwner {
+        _ = self;
+        _ = arena;
+        _ = now;
+        @panic("TODO");
+    }
+
+    /// 止める印（設計メモ「daemon の停止・再起動」）。1 つのトランザクションで liveDaemon と同じ判定をし、
+    /// 動いていれば daemon_pid、daemon_proc_start、daemon_heartbeat_at を NULL にして、元の持ち主を返す。
+    /// daemon の次の heartbeat は pid が合わずに失敗し、daemon は自分で終わる。動いていなければ何も書かずに null。
+    pub fn requestDaemonStop(self: *Store, arena: std.mem.Allocator, now: i64) !?DaemonOwner {
+        _ = self;
+        _ = arena;
+        _ = now;
+        @panic("TODO");
+    }
+
     pub fn heartbeat(self: *Store, pid: i64, now: i64) !bool {
         var stmt = try Stmt.prepare(self.db, "UPDATE monitor_state SET daemon_heartbeat_at = ?2 WHERE id = 1 AND daemon_pid = ?1");
         defer stmt.deinit();
