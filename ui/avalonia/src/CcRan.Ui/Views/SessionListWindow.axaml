@@ -5,7 +5,8 @@
         x:Class="CcRan.Ui.Views.SessionListWindow"
         x:DataType="core:SessionListViewModel"
         Title="cc-ran"
-        Width="560" Height="640" MinWidth="360" MinHeight="240">
+        Width="560" Height="640" MinWidth="360" MinHeight="240"
+        ExtendClientAreaToDecorationsHint="True">
   <Window.Styles>
     <!-- 状態の色。色だけに頼らず、アイコンの形（AttentionIcon）と状態名（AttentionLabel）でも区別する。
          帯（StateStripe）とアイコンは Accent の色。色はテーマごとに Views/Theme.axaml で決める。 -->
@@ -76,6 +77,16 @@
   </Window.Styles>
 
   <DockPanel>
+    <!-- 自前のタイトルバー。背景はウィンドウと同じ色。最小化・最大化・閉じるのボタンは OS が上に重ねて描く
+         （Windows は右、Mac は左）ので、名前は中央に置いて重ならないようにする。
+         高さは OS のタイトルバーに合わせ、最低 32px。つかんで動かせる領域として OS に知らせる。 -->
+    <Border x:Name="TitleBar" DockPanel.Dock="Top" Background="Transparent" MinHeight="32"
+            Height="{Binding $parent[Window].WindowDecorationMargin.Top}"
+            WindowDecorationProperties.ElementRole="TitleBar">
+      <TextBlock x:Name="TitleText" Classes="secondary" HorizontalAlignment="Center" VerticalAlignment="Center"
+                 Text="cc-ran" />
+    </Border>
+
     <StackPanel DockPanel.Dock="Top" Margin="8,8,8,0" Spacing="6">
       <!-- バナー：アイコン、太字の見出し、説明の順に詰め、ボタンは右端に置く。
            3 つとも中の要素に同じ名前（BannerIcon、BannerTitle、BannerBody）を使うので、
