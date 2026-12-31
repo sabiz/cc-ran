@@ -410,4 +410,43 @@ public sealed class SessionListWindowTests
         var button = Find<Button>(banner, "StartDaemonButton");
         Assert.True(Left(button, window) >= Right(body, window) - 0.5, $"ボタンの左端 {Left(button, window)} が本文の右端 {Right(body, window)} より左にあります");
     }
+
+    [AvaloniaFact]
+    public void Window_extends_into_the_title_bar_and_keeps_system_buttons()
+    {
+        var (window, _) = Show(Ok());
+
+        Assert.True(window.ExtendClientAreaToDecorationsHint);
+        Assert.Equal(WindowDecorations.Full, window.WindowDecorations);
+    }
+
+    [AvaloniaFact]
+    public void Title_bar_is_draggable_and_shows_the_name()
+    {
+        var (window, _) = Show(Ok());
+
+        var titleBar = Find<Border>(window, "TitleBar");
+        Assert.Equal(WindowDecorationsElementRole.TitleBar, Avalonia.Controls.Chrome.WindowDecorationProperties.GetElementRole(titleBar));
+        var title = Find<TextBlock>(titleBar, "TitleText");
+        Assert.Equal("cc-ran", title.Text);
+        var leftGap = Left(title, window) - Left(titleBar, window);
+        var rightGap = Right(titleBar, window) - Right(title, window);
+        Assert.True(Math.Abs(leftGap - rightGap) <= 1, $"タイトルが中央にありません（左 {leftGap}、右 {rightGap}）");
+    }
+
+    [AvaloniaFact]
+    public void Title_bar_is_on_top_of_everything()
+    {
+        var (window, _) = Show(new Snapshot(SnapshotKind.DatabaseMissing, null, []));
+
+        var titleBar = Find<Border>(window, "TitleBar");
+        Assert.Equal(0, Top(titleBar, window), 1);
+        Assert.True(titleBar.Bounds.Height >= 32, $"タイトルバーの高さが {titleBar.Bounds.Height}");
+        var bottom = Top(titleBar, window) + titleBar.Bounds.Height;
+        foreach (var name in new[] { "MonitorStoppedBanner", "PluginMissingBanner", "SessionList" })
+        {
+            var control = Find<Control>(window, name);
+            Assert.True(Top(control, window) >= bottom - 0.5, $"{name} の上端 {Top(control, window)} がタイトルバーの下端 {bottom} より上にあります");
+        }
+    }
 }

@@ -236,6 +236,16 @@ public sealed class ThemeContrastTests
         }
     }
 
+    [AvaloniaTheory]
+    [MemberData(nameof(Themes))]
+    public void Title_text_is_readable(string theme)
+    {
+        var window = ShowRows(theme);
+        var title = Named<TextBlock>(window, "TitleText").Single();
+
+        AssertContrast(theme, "タイトル", title.Foreground, WindowBackground(window), MinimumContrast);
+    }
+
     [AvaloniaFact]
     public void Colors_follow_a_theme_change_while_open()
     {
