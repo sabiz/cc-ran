@@ -26,11 +26,27 @@ public sealed class DaemonLauncherTests : IDisposable
 {
     private readonly string _root = Path.Combine(Path.GetTempPath(), "cc-ran-ui-tests", Guid.NewGuid().ToString("N"));
 
+    /// <summary>
+    /// 一時ディレクトリを消す。本物の起動のテストで起動したプロセスは、マーカーを書いた後もしばらく
+    /// このディレクトリを作業ディレクトリとして使っている（Windows では「使用中」で消せない）ので、手放すまで待つ。
+    /// </summary>
     public void Dispose()
     {
-        if (Directory.Exists(_root))
+        var deadline = DateTime.UtcNow.AddSeconds(10);
+        while (Directory.Exists(_root))
         {
-            Directory.Delete(_root, recursive: true);
+            try
+            {
+                Directory.Delete(_root, recursive: true);
+            }
+            catch (IOException) when (DateTime.UtcNow < deadline)
+            {
+                Thread.Sleep(100);
+            }
+            catch (UnauthorizedAccessException) when (DateTime.UtcNow < deadline)
+            {
+                Thread.Sleep(100);
+            }
         }
     }
 
