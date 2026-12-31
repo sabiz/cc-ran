@@ -6,7 +6,7 @@
         x:DataType="core:SessionListViewModel"
         Title="cc-ran"
         Width="560" Height="640" MinWidth="360" MinHeight="240"
-        ExtendClientAreaToDecorationsHint="True">
+        ExtendClientAreaToDecorationsHint="True" CanMaximize="False">
   <Window.Styles>
     <!-- 状態の色。色だけに頼らず、アイコンの形（AttentionIcon）と状態名（AttentionLabel）でも区別する。
          帯（StateStripe）とアイコンは Accent の色。色はテーマごとに Views/Theme.axaml で決める。 -->

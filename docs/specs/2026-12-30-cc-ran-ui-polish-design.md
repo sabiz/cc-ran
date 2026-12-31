@@ -90,7 +90,8 @@
 ### タイトルバー（2026-12-31 追加）
 
 - 中身をタイトルバーの位置まで広げ、タイトルバーの背景をウィンドウと同じ色にする（`ExtendClientAreaToDecorationsHint`）。
-- 最小化・最大化・閉じるのボタン、影、角の丸み、縁でのサイズ変更、スナップは OS に任せる（`WindowDecorations` は Full のまま）。
+- 最小化・閉じるのボタン、影、角の丸み、縁でのサイズ変更、スナップは OS に任せる（`WindowDecorations` は Full のまま）。
+- 最大化（Mac ではフルスクリーンも）はできなくする（`CanMaximize="False"`、ユーザーの指示「フルスクリーンにするボタンは要らない」）。
 - 自前のタイトルバーには「cc-ran」だけを中央に置く。Windows は右、Mac は左に OS のボタンがあるので、中央なら重ならない。
 - タイトルバーは、つかんで動かせる領域として OS に知らせる（`WindowDecorationProperties.ElementRole="TitleBar"`）。
 - 高さは OS のタイトルバーの高さ（`WindowDecorationMargin.Top`）に合わせ、最低 32px。
