@@ -10,7 +10,7 @@ namespace CcRan.Ui;
 /// <list type="bullet">
 /// <item>アイコンは件数と最も重い状態から描き、ViewModel が変わると描き直す。</item>
 /// <item>クリックで一覧ウィンドウを開閉する。ウィンドウは 1 つだけ作り、閉じるボタンでは隠すだけ（アプリは終了しない）。</item>
-/// <item>メニューは「一覧を開く」「daemon を起動」「終了」。各項目は Command で動く。</item>
+/// <item>メニューは「一覧を開く」「daemon を起動」「daemon を再起動」「終了」。各項目は Command で動く。</item>
 /// </list>
 /// </summary>
 public sealed class TrayController : IDisposable
@@ -30,6 +30,7 @@ public sealed class TrayController : IDisposable
         var menu = new NativeMenu();
         menu.Items.Add(new NativeMenuItem("一覧を開く") { Command = new RelayCommand(OpenWindow) });
         menu.Items.Add(new NativeMenuItem("daemon を起動") { Command = vm.StartDaemonCommand });
+        menu.Items.Add(new NativeMenuItem("daemon を再起動") { Command = vm.RestartDaemonCommand });
         menu.Items.Add(new NativeMenuItem("終了") { Command = new RelayCommand(Quit) });
 
         Icon = new TrayIcon { Menu = menu, Command = new RelayCommand(ToggleWindow), IsVisible = true };

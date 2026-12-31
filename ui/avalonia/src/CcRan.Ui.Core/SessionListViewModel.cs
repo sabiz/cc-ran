@@ -14,7 +14,7 @@ public enum BannerKind { None, MonitorStopped, PluginMissing, ContractMismatch }
 /// <item>件数は <c>needs_permission</c>、<c>needs_input</c>、<c>error</c>、<c>done</c> の合計。<see cref="TopAttention"/> はそのうち最も重いもの。</item>
 /// <item>バナー：DB がない → 監視停止中とプラグイン未導入。daemon が止まっている → 監視停止中。Hook を受け取っていない → プラグイン未導入。契約の major が違う → バージョン不一致だけ（行は出さない）。</item>
 /// <item>読めなかったとき（<see cref="SnapshotKind.Unavailable"/>）は、前の表示を残して <see cref="LastError"/> に理由を出す。次に読めたら消す。</item>
-/// <item>「daemon を起動」（<see cref="StartDaemonCommand"/>）の失敗は <see cref="LastError"/> に出す。次の起動に成功するか、daemon が動いていると読めたら消す。読み取りのエラーとは別に持ち、読み取りのエラーを優先して出す。</item>
+/// <item>「daemon を起動」（<see cref="StartDaemonCommand"/>）と「daemon を再起動」（<see cref="RestartDaemonCommand"/>）の失敗は <see cref="LastError"/> に出す。次の起動に成功するか、daemon が動いていると読めたら消す。読み取りのエラーとは別に持ち、読み取りのエラーを優先して出す。</item>
 /// <item>行の操作（<see cref="OpenFolder"/>、<see cref="CopyPath"/>）の失敗は <see cref="LastError"/> に出す。次の行の操作に成功したら消す。優先は、読み取り、daemon の起動、行の操作の順。</item>
 /// <item>UI スレッドから呼ぶ（<see cref="Sessions"/> を変えるため）。</item>
 /// </list>
@@ -22,6 +22,7 @@ public enum BannerKind { None, MonitorStopped, PluginMissing, ContractMismatch }
 public partial class SessionListViewModel(TimeProvider time, DaemonLauncher? launcher = null, ISessionActions? actions = null) : ObservableObject
 {
     private RelayCommand? _startDaemonCommand;
+    private RelayCommand? _restartDaemonCommand;
 
     /// <summary>DB を読めなかったときの <see cref="LastError"/>。</summary>
     public const string ReadErrorMessage = "DB を読めません。次の読み取りでまた試します。";
@@ -137,7 +138,7 @@ public partial class SessionListViewModel(TimeProvider time, DaemonLauncher? lau
     public IRelayCommand StartDaemonCommand => _startDaemonCommand ??= new RelayCommand(StartDaemon, () => launcher is not null);
 
     /// <summary>「daemon を再起動」。launcher がなければ実行できない。失敗は「daemon を起動」と同じく <see cref="LastError"/> に出す。</summary>
-    public IRelayCommand RestartDaemonCommand => throw new NotImplementedException("RestartDaemonCommand");
+    public IRelayCommand RestartDaemonCommand => _restartDaemonCommand ??= new RelayCommand(RestartDaemon, () => launcher is not null);
 
     /// <summary>行の cwd をファイルマネージャーで開く。actions か cwd がなければ何もしない。</summary>
     public void OpenFolder(SessionItemViewModel item)
@@ -183,6 +184,17 @@ public partial class SessionListViewModel(TimeProvider time, DaemonLauncher? lau
         }
 
         _launchError = launcher.TryStart(out var error) ? null : error;
+        UpdateLastError();
+    }
+
+    private void RestartDaemon()
+    {
+        if (launcher is null)
+        {
+            return;
+        }
+
+        _launchError = launcher.TryRestart(out var error) ? null : error;
         UpdateLastError();
     }
 

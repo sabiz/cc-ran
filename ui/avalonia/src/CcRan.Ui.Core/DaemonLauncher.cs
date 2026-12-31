@@ -65,7 +65,12 @@ public sealed class DaemonLauncher(IProcessStarter starter, string dataDir)
     /// <summary>cc-ran を置く場所（spec §6.1）。</summary>
     private static string InstallPlace => OperatingSystem.IsWindows() ? @"%LOCALAPPDATA%\cc-ran\bin" : "~/.local/bin";
 
-    public bool TryStart(out string? error)
+    public bool TryStart(out string? error) => TryRun(Arguments, out error);
+
+    /// <summary>「daemon を再起動」。<c>cc-ran daemon restart</c> を、<see cref="TryStart"/> と同じ方法で起動する（終わるのは待たない）。</summary>
+    public bool TryRestart(out string? error) => TryRun(RestartArguments, out error);
+
+    private bool TryRun(string arguments, out string? error)
     {
         try
         {
@@ -80,7 +85,7 @@ public sealed class DaemonLauncher(IProcessStarter starter, string dataDir)
         string? reason;
         try
         {
-            if (starter.TryStart(FileName, Arguments, dataDir, out reason))
+            if (starter.TryStart(FileName, arguments, dataDir, out reason))
             {
                 error = null;
                 return true;
@@ -91,11 +96,7 @@ public sealed class DaemonLauncher(IProcessStarter starter, string dataDir)
             reason = ex.Message;
         }
 
-        error = $"cc-ran daemon を起動できません（{reason}）。cc-ran を {InstallPlace} に置いて、PATH に追加してください。";
+        error = $"cc-ran {arguments} を起動できません（{reason}）。cc-ran を {InstallPlace} に置いて、PATH に追加してください。";
         return false;
     }
-
-    /// <summary>「daemon を再起動」。<c>cc-ran daemon restart</c> を、<see cref="TryStart"/> と同じ方法で起動する（終わるのは待たない）。</summary>
-    public bool TryRestart(out string? error) =>
-        throw new NotImplementedException($"TryRestart in {dataDir} with {starter}");
 }

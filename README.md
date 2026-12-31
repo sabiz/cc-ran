@@ -67,21 +67,19 @@ cc-ran status   # セッションの一覧
 
 Claude Code のセッションを 1 つ動かした後に `cc-ran doctor` を実行して、`Hook の受信: あり` と `daemon: 動作中` になっていれば導入できています。
 
-### daemon を止める
+### daemon を止める・起動し直す
 
-Hook を受け取ると、裏で `cc-ran daemon` が起動し、動き続けます（止めても、次の Hook でまた起動します）。Windows では、動いている間は `cc-ran.exe` の上書きも、データのディレクトリの削除も「使用中」で失敗します。更新や解除の前に、次で止めます。
-
-```powershell
-# Windows（PowerShell）
-Stop-Process -Name cc-ran -ErrorAction SilentlyContinue
-```
+Hook を受け取ると、裏で `cc-ran daemon` が起動し、動き続けます。Windows では、動いている間は `cc-ran.exe` の上書きも、データのディレクトリの削除も「使用中」で失敗します。更新や解除の前に、次で止めます（Windows も macOS も同じです）。
 
 ```sh
-# macOS
-pkill -f "cc-ran daemon"
+cc-ran daemon stop
 ```
 
-止めた後に `cc-ran doctor` を実行して、`daemon: 停止中` になっていることを確かめます（止めてから 10 秒ほどで、停止中と表示されます）。
+`daemon を止めました。` と出れば、daemon はもう終わっています（動いていなければ `daemon は動いていません。`）。プロセスを強制終了するのではなく、daemon に止まるよう伝えて、後始末を終えてから止まります。
+
+- 止めた後でも、次の Hook が届くと daemon はまた起動します。`cc-ran.exe` を差し替えるときは、止めたらすぐに上書きします。
+- 起動し直すには `cc-ran daemon restart` を実行するか、トレイのメニューの「daemon を再起動」を選びます。
+- 10 秒待っても止まらなければ `daemon が止まりません（pid ...）。` と出ます。そのときは、表示された pid のプロセスをタスク マネージャー（macOS は `kill`）で終了します。
 
 ### 設定（任意）
 
@@ -101,7 +99,7 @@ pkill -f "cc-ran daemon"
 | `models` | モデル ID ごとのコンテキストウィンドウのトークン数。組み込みの表より優先する | — |
 | `endedGraceSeconds` | 終わったセッションを一覧に残しておく秒数 | 0〜86400 |
 
-読めない JSON は、すべての項目を既定値にします。`config.json` を読むのは daemon が起動したときだけなので、変えた後は上の手順で daemon を止めます（次の Hook で、新しい設定で起動します）。詳しくは spec の §5.1 を見てください。
+読めない JSON は、すべての項目を既定値にします。`config.json` を変えると、daemon が 2 秒ほどで読み直します（起動し直す必要はありません）。保存の途中などで一時的に読めないときは、前の設定のまま動きます。詳しくは spec の §5.1 を見てください。
 
 ### 更新
 
