@@ -13,6 +13,7 @@ pub const time_text = @import("time_text.zig");
 pub const platform = @import("platform/platform.zig");
 pub const store = @import("store.zig");
 pub const tick = @import("daemon/tick.zig");
+pub const config_watch = @import("daemon/config_watch.zig");
 pub const cli = @import("cli.zig");
 pub const sqlite_c = @import("sqlite_c");
 

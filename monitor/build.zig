@@ -7,6 +7,7 @@ const test_files = [_][]const u8{
     "tests/model_test.zig",
     "tests/reducer_test.zig",
     "tests/config_test.zig",
+    "tests/config_watch_test.zig",
     "tests/context_test.zig",
     "tests/rank_test.zig",
     "tests/hook_input_test.zig",

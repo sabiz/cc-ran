@@ -122,3 +122,49 @@ test "cli daemon: it checkpoints the WAL on exit" {
     try std.testing.expectEqual(@as(?u8, 0), result.exit_code);
     try std.testing.expectEqual(@as(u64, 0), try walSize(f));
 }
+
+fn endedRowCount(f: *Fixture) ?i64 {
+    return f.int("SELECT COUNT(*) FROM sessions WHERE session_id = 's-ended'");
+}
+
+fn endedRowGone(f: *Fixture) bool {
+    return endedRowCount(f) == 0;
+}
+
+test "cli daemon: a changed config.json applies without restart" {
+    const f = try Fixture.init(.{ .suppress_daemon = false, .daemon_max_runtime_ms = 15_000 });
+    defer f.deinit();
+    const now = cli.nowMs();
+    {
+        try f.tmp.dir.createDirPath(io, "home");
+        var store = try Store.open(f.db_path, .read_write_create, 1_000);
+        defer store.close();
+        try store.ensureSchema();
+        // 1 分前に終わったセッション。既定の endedGraceSeconds（300 秒）では、まだ消えない。
+        try store.upsertSession(.{
+            .session_id = "s-ended",
+            .display_name = "ended",
+            .attention = .ended,
+            .attention_since = now - 60_000,
+            .last_activity_at = now,
+            .ended_at = now - 60_000,
+            .sort_rank = 0,
+        });
+    }
+
+    var child = try f.spawnDaemon(null);
+    defer child.kill(io);
+    try std.testing.expect(f.waitUntil(8_000, daemonPidRecorded));
+    cli.sleepMs(3_000);
+    try std.testing.expectEqual(@as(?i64, 1), endedRowCount(f));
+
+    // 再起動せずに、猶予を 30 秒にする。次の tick（2 秒ごと）で読み直して消す。
+    try f.tmp.dir.writeFile(io, .{ .sub_path = "home/config.json", .data = "{\"endedGraceSeconds\": 30}" });
+    try std.testing.expect(f.waitUntil(5_000, endedRowGone));
+
+    // 早めに終わらせる（止める印）。
+    var raw = try f.raw();
+    defer raw.close();
+    try raw.mustExec("UPDATE monitor_state SET daemon_pid = NULL, daemon_heartbeat_at = NULL");
+    _ = try Fixture.waitChild(&child, now);
+}
