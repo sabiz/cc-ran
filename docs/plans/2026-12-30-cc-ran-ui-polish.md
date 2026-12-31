@@ -267,6 +267,27 @@
 
 ---
 
+### Task 5: タイトルバー（2026-12-31 追加）
+
+**Files:**
+- 変更：`ui/avalonia/src/CcRan.Ui/Views/SessionListWindow.axaml`
+- テスト：`ui/avalonia/tests/CcRan.Ui.Tests/SessionListWindowTests.cs`、`ThemeContrastTests.cs`
+
+**Interfaces:**
+- Consumes：Task 2 の色のキー（`Text.Secondary`）。
+- Produces：`Border x:Name="TitleBar"`（`ElementRole` は `TitleBar`）と、その中の `TextBlock x:Name="TitleText"`（「cc-ran」）。
+
+- [ ] **Step 1 [Claude]: テストを書く**
+  - `Window_extends_into_the_title_bar_and_keeps_system_buttons`：`ExtendClientAreaToDecorationsHint` が true、`WindowDecorations` が `Full`。
+  - `Title_bar_is_draggable_and_shows_the_name`：`TitleBar` の `ElementRole` が `TitleBar`、`TitleText` が「cc-ran」で、タイトルバーの中央にある（左右の余白の差が 1px 以内）。
+  - `Title_bar_is_on_top_of_everything`：`TitleBar` の上端が 0、高さが 32 以上。バナーと一覧の上端は `TitleBar` の下端以上。
+  - `Title_text_is_readable`（ライトとダーク）：`TitleText` のコントラスト比が 4.5 以上。
+- [ ] **Step 2 [Claude]: RED を確かめてコミットする**（`test(RED): custom title bar`）
+- [ ] **Step 3 [Claude、ユーザーの委任]: 実装する**
+- [ ] **Step 4 [Claude]: GREEN を確かめる**（`cd ui/avalonia; dotnet test`）
+
+---
+
 ## 最後の確認
 
 - [ ] **[Claude]** `cd ui/avalonia; dotnet test`

@@ -87,6 +87,15 @@
 - フォントに頼らず、決まったピクセルになること（ヘッドレスでテストできるように）。
 - 色は最も重い状態の色、10 以上は `9+`、0 は灰色の輪。
 
+### タイトルバー（2026-12-31 追加）
+
+- 中身をタイトルバーの位置まで広げ、タイトルバーの背景をウィンドウと同じ色にする（`ExtendClientAreaToDecorationsHint`）。
+- 最小化・最大化・閉じるのボタン、影、角の丸み、縁でのサイズ変更、スナップは OS に任せる（`WindowDecorations` は Full のまま）。
+- 自前のタイトルバーには「cc-ran」だけを中央に置く。Windows は右、Mac は左に OS のボタンがあるので、中央なら重ならない。
+- タイトルバーは、つかんで動かせる領域として OS に知らせる（`WindowDecorationProperties.ElementRole="TitleBar"`）。
+- 高さは OS のタイトルバーの高さ（`WindowDecorationMargin.Top`）に合わせ、最低 32px。
+- 候補：A（中身を広げる）と B（フレームを完全になくし、ボタンも自前）。B は影、サイズ変更、スナップを自分で補う手間と OS ごとの差が大きいので、A を選んだ（ユーザーの指示「いったんＡで実装してみて」）。
+
 ## 制約
 
 - テストが名前で探す要素（`SessionList`、`EmptyState`、各バナー、`StartDaemonButton`、`ErrorText`、行の `AttentionIcon` など）は残す。
