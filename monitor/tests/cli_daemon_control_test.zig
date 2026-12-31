@@ -165,3 +165,73 @@ test "cli: usage lists daemon stop and restart" {
     try std.testing.expectEqual(@as(?u8, 1), r.exit_code);
     try std.testing.expectEqualStrings(usage, r.stderr);
 }
+
+// ---------------------------------------------------------------------------
+// restart
+// ---------------------------------------------------------------------------
+
+const restarted = "daemon を起動し直しました。\n";
+
+test "cli daemon restart: a running daemon is replaced by a new one" {
+    // 新しい daemon は Fixture の環境（最大 4 秒）を受け継いで、自分で終わる。
+    const f = try Fixture.init(.{ .suppress_daemon = false, .daemon_max_runtime_ms = 4_000 });
+    defer f.deinit();
+    var long_env = try f.envWith("CC_RAN_DAEMON_MAX_RUNTIME_MS", "20000");
+    defer long_env.deinit();
+    const start = cli.nowMs();
+    var child = try f.spawnDaemon(&long_env);
+    defer child.kill(io);
+    try std.testing.expect(f.waitUntil(8_000, daemonPidRecorded));
+    const old_pid = f.daemonPid().?;
+
+    const r = try f.runCli(&.{ "daemon", "restart" }, null);
+    try std.testing.expectEqual(@as(?u8, 0), r.exit_code);
+    try std.testing.expectEqualStrings(restarted, r.stdout);
+    try std.testing.expectEqualStrings("", r.stderr);
+
+    const new_pid = f.daemonPid() orelse return error.NoNewDaemon;
+    try std.testing.expect(new_pid != old_pid);
+    try std.testing.expect(f.daemonAlive());
+    const result = try Fixture.waitChild(&child, start);
+    try std.testing.expectEqual(@as(?u8, 0), result.exit_code);
+    try std.testing.expect(result.elapsed_ms < 15_000);
+}
+
+test "cli daemon restart: it starts a daemon when none is running" {
+    const f = try Fixture.init(.{ .suppress_daemon = false, .daemon_max_runtime_ms = 4_000 });
+    defer f.deinit();
+    try createDb(f);
+
+    const r = try f.runCli(&.{ "daemon", "restart" }, null);
+    try std.testing.expectEqual(@as(?u8, 0), r.exit_code);
+    try std.testing.expectEqualStrings(restarted, r.stdout);
+    try std.testing.expect(f.daemonAlive());
+}
+
+test "cli daemon restart: it starts a daemon when there is no database yet" {
+    const f = try Fixture.init(.{ .suppress_daemon = false, .daemon_max_runtime_ms = 4_000 });
+    defer f.deinit();
+
+    const r = try f.runCli(&.{ "daemon", "restart" }, null);
+    try std.testing.expectEqual(@as(?u8, 0), r.exit_code);
+    try std.testing.expectEqualStrings(restarted, r.stdout);
+    try std.testing.expect(f.daemonAlive());
+}
+
+test "cli daemon restart: a daemon that does not stop is not replaced" {
+    const f = try Fixture.init(.{ .daemon_max_runtime_ms = 4_000 });
+    defer f.deinit();
+    const pid = try ownByThisProcess(f, null);
+    var env = try f.envWith("CC_RAN_DAEMON_CONTROL_TIMEOUT_MS", "1000");
+    defer env.deinit();
+
+    const r = try f.runCli(&.{ "daemon", "restart" }, &env);
+    try std.testing.expectEqual(@as(?u8, 1), r.exit_code);
+    try std.testing.expectEqualStrings("", r.stdout);
+    const expected = try std.fmt.allocPrint(f.arena(), "daemon が止まりません（pid {d}）。\n", .{pid});
+    try std.testing.expectEqualStrings(expected, r.stderr);
+
+    // 起動していれば 1 秒ほどで pid が記録されるので、少し待ってから確かめる。
+    cli.sleepMs(1_500);
+    try std.testing.expectEqual(@as(?i64, null), f.daemonPid());
+}
