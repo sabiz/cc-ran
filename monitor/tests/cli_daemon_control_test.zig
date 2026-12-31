@@ -4,7 +4,8 @@
 const std = @import("std");
 const cc_ran = @import("cc_ran");
 const cli = @import("cli_support.zig");
-
+const support = @import("support.zig");
+const builtin = @import("builtin");
 const Fixture = cli.Fixture;
 const Store = cc_ran.store.Store;
 const io = cli.io;
@@ -45,6 +46,30 @@ fn ownByThisProcess(f: *Fixture, proc_start: ?[]const u8) !i64 {
     return pid;
 }
 
+/// macOS は platform.processStart が null を返す（開始時刻が取れない）。開始時刻に頼るテストは Windows だけで行う。
+const has_proc_start = builtin.os.tag == .windows;
+
+/// pid のプロセスが終わるまで、最大 timeout_ms 待つ。終われば true。
+fn waitPidGone(pid: i64, timeout_ms: i64) bool {
+    const deadline = cli.nowMs() + timeout_ms;
+    while (true) {
+        if (!(cc_ran.platform.isAlive(pid) catch true)) return true;
+        if (cli.nowMs() >= deadline) return false;
+        cli.sleepMs(50);
+    }
+}
+
+/// Hook を 1 回送って Hook に daemon を起動させ、pid が記録されるまで待つ。daemon の pid を返す。
+/// テストのプロセスが daemon を直接起動すると、macOS では終わった daemon が回収されずに残り（ゾンビ）、
+/// kill(pid, 0) で生きているように見える。Hook はすぐ終わるので、Hook が起動した daemon は本番と同じく OS に引き取られる。
+fn startDaemonViaHook(f: *Fixture, env: ?*const std.process.Environ.Map) !i64 {
+    const input = try support.readContract(f.arena(), "fixtures/hook-inputs/SessionStart.startup.json");
+    const r = try f.runHookWith(input, .{ .env = env });
+    try std.testing.expectEqual(@as(?u8, 0), r.exit_code);
+    if (!f.waitUntil(8_000, daemonPidRecorded)) return error.DaemonNotStarted;
+    return f.daemonPid().?;
+}
+
 // ---------------------------------------------------------------------------
 // stop
 // ---------------------------------------------------------------------------
@@ -59,10 +84,7 @@ test "cli daemon stop: a running daemon exits cleanly" {
     try store.ensureSchema();
 
     const start = cli.nowMs();
-    var child = try f.spawnDaemon(null);
-    defer child.kill(io);
-    try std.testing.expect(f.waitUntil(8_000, daemonPidRecorded));
-    const pid = f.daemonPid().?;
+    const pid = try startDaemonViaHook(f, null);
 
     const r = try f.runCli(&.{ "daemon", "stop" }, null);
     try std.testing.expectEqual(@as(?u8, 0), r.exit_code);
@@ -72,10 +94,9 @@ test "cli daemon stop: a running daemon exits cleanly" {
     // 「止めました」と答えた時点で、daemon のプロセスはもう終わっている。
     try std.testing.expect(!(try cc_ran.platform.isAlive(pid)));
 
-    const result = try Fixture.waitChild(&child, start);
-    try std.testing.expectEqual(@as(?u8, 0), result.exit_code);
     // 最大実行時間（20 秒）より、ずっと前に終わっている。
-    try std.testing.expect(result.elapsed_ms < 15_000);
+    try std.testing.expect(cli.nowMs() - start < 15_000);
+    // 終了時の checkpoint まで済んでいる（いつもの終わり方で終わった）。
     try std.testing.expectEqual(@as(u64, 0), try walSize(f));
     try std.testing.expectEqual(@as(?i64, null), f.daemonPid());
 }
@@ -104,14 +125,10 @@ test "cli daemon stop: no database" {
 test "cli daemon stop: a second stop finds nothing running" {
     const f = try Fixture.init(.{ .suppress_daemon = false, .daemon_max_runtime_ms = 20_000 });
     defer f.deinit();
-    const start = cli.nowMs();
-    var child = try f.spawnDaemon(null);
-    defer child.kill(io);
-    try std.testing.expect(f.waitUntil(8_000, daemonPidRecorded));
+    _ = try startDaemonViaHook(f, null);
 
     const first = try f.runCli(&.{ "daemon", "stop" }, null);
     try std.testing.expectEqualStrings(stopped, first.stdout);
-    _ = try Fixture.waitChild(&child, start);
 
     const second = try f.runCli(&.{ "daemon", "stop" }, null);
     try std.testing.expectEqual(@as(?u8, 0), second.exit_code);
@@ -119,6 +136,7 @@ test "cli daemon stop: a second stop finds nothing running" {
 }
 
 test "cli daemon stop: a reused pid counts as gone" {
+    if (!has_proc_start) return error.SkipZigTest;
     const f = try Fixture.init(.{});
     defer f.deinit();
     // 記録された pid が、今は別のプロセス（開始時刻が違う）に使われている。
@@ -131,6 +149,7 @@ test "cli daemon stop: a reused pid counts as gone" {
 }
 
 test "cli daemon stop: a daemon that does not exit times out" {
+    if (!has_proc_start) return error.SkipZigTest;
     const f = try Fixture.init(.{});
     defer f.deinit();
     const pid = try ownByThisProcess(f, null);
@@ -179,10 +198,7 @@ test "cli daemon restart: a running daemon is replaced by a new one" {
     var long_env = try f.envWith("CC_RAN_DAEMON_MAX_RUNTIME_MS", "20000");
     defer long_env.deinit();
     const start = cli.nowMs();
-    var child = try f.spawnDaemon(&long_env);
-    defer child.kill(io);
-    try std.testing.expect(f.waitUntil(8_000, daemonPidRecorded));
-    const old_pid = f.daemonPid().?;
+    const old_pid = try startDaemonViaHook(f, &long_env);
 
     const r = try f.runCli(&.{ "daemon", "restart" }, null);
     try std.testing.expectEqual(@as(?u8, 0), r.exit_code);
@@ -192,9 +208,9 @@ test "cli daemon restart: a running daemon is replaced by a new one" {
     const new_pid = f.daemonPid() orelse return error.NoNewDaemon;
     try std.testing.expect(new_pid != old_pid);
     try std.testing.expect(f.daemonAlive());
-    const result = try Fixture.waitChild(&child, start);
-    try std.testing.expectEqual(@as(?u8, 0), result.exit_code);
-    try std.testing.expect(result.elapsed_ms < 15_000);
+    // 古い daemon は、最大実行時間（20 秒）よりずっと前に終わっている。
+    try std.testing.expect(waitPidGone(old_pid, 1_000));
+    try std.testing.expect(cli.nowMs() - start < 15_000);
 }
 
 test "cli daemon restart: it starts a daemon when none is running" {
@@ -219,6 +235,7 @@ test "cli daemon restart: it starts a daemon when there is no database yet" {
 }
 
 test "cli daemon restart: a daemon that does not stop is not replaced" {
+    if (!has_proc_start) return error.SkipZigTest;
     const f = try Fixture.init(.{ .daemon_max_runtime_ms = 4_000 });
     defer f.deinit();
     const pid = try ownByThisProcess(f, null);
