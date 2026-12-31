@@ -73,17 +73,52 @@ public partial class SessionListViewModel(TimeProvider time, DaemonLauncher? lau
         UpdateLastError();
 
         var rows = snapshot.Kind == SnapshotKind.Ok ? snapshot.Sessions : [];
-        Sessions.Clear();
-        foreach (var row in rows)
-        {
-            Sessions.Add(new SessionItemViewModel(row, time, this));
-        }
+        Reconcile(rows);
 
         var counted = rows.Where(row => IsCounted(row.Attention)).ToList();
         SetProperty(ref _badgeCount, counted.Count, nameof(BadgeCount));
         SetProperty(ref _topAttention, counted.Count == 0 ? null : counted.Min(row => row.Attention), nameof(TopAttention));
         SetBanners(BannersFor(snapshot));
         SetProperty(ref _isEmpty, snapshot.Kind == SnapshotKind.Ok && rows.Count == 0, nameof(IsEmpty));
+    }
+
+    /// <summary>
+    /// <see cref="Sessions"/> を rows の順にそろえる。同じ <c>session_id</c> の行は同じ ViewModel のまま中身を変え、
+    /// 新しい行は足し、なくなった行は消す（作り直すと、行の右クリックのメニューやマウスの位置が消えるため）。
+    /// </summary>
+    private void Reconcile(IReadOnlyList<SessionRow> rows)
+    {
+        for (var i = 0; i < rows.Count; i++)
+        {
+            var row = rows[i];
+            var found = -1;
+            for (var j = i; j < Sessions.Count; j++)
+            {
+                if (Sessions[j].SessionId == row.SessionId)
+                {
+                    found = j;
+                    break;
+                }
+            }
+
+            if (found < 0)
+            {
+                Sessions.Insert(i, new SessionItemViewModel(row, time, this));
+                continue;
+            }
+
+            if (found != i)
+            {
+                Sessions.Move(found, i);
+            }
+
+            Sessions[i].Update(row);
+        }
+
+        while (Sessions.Count > rows.Count)
+        {
+            Sessions.RemoveAt(Sessions.Count - 1);
+        }
     }
 
     /// <summary>「監視停止中」のバナーを出すか（<see cref="Banners"/> から。View の表示用）。</summary>

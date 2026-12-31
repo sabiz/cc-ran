@@ -19,8 +19,26 @@ public partial class SessionItemViewModel(SessionRow row, TimeProvider time, Ses
 
     private string _elapsedText = FormatElapsed(time.GetUtcNow().ToUnixTimeMilliseconds() - row.AttentionSince);
 
-    /// <summary>元の行。</summary>
-    public SessionRow Row { get; } = row;
+    /// <summary>元の行（<see cref="Update"/> で同じセッションの新しい行に変わる）。</summary>
+    public SessionRow Row { get; private set; } = row;
+
+    /// <summary>
+    /// 同じセッションの新しい行に入れ替える。中身が同じなら何もしない。
+    /// 変わったら、表示用の値すべての変更を 1 回で知らせ（プロパティ名は空）、コマンドの実行可否も知らせ直す。
+    /// </summary>
+    internal void Update(SessionRow newRow)
+    {
+        if (newRow == Row)
+        {
+            return;
+        }
+
+        Row = newRow;
+        _elapsedText = FormatElapsed(time.GetUtcNow().ToUnixTimeMilliseconds() - Row.AttentionSince);
+        OnPropertyChanged(string.Empty);
+        _openFolderCommand?.NotifyCanExecuteChanged();
+        _copyPathCommand?.NotifyCanExecuteChanged();
+    }
 
     public string SessionId => Row.SessionId;
 
