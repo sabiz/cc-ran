@@ -57,7 +57,8 @@ fn nowMs(io: std.Io) i64 {
 /// 止めた結果。
 const StopOutcome = union(enum) {
     not_running,
-    stopped,
+    /// 止まった daemon の pid。
+    stopped: i64,
     /// 上限を過ぎても終わらなかった daemon の pid。
     stuck: i64,
 };
@@ -77,7 +78,7 @@ fn stopDaemon(init: std.process.Init) !StopOutcome {
         try store.ensureSchema();
         break :blk try store.requestDaemonStop(arena, nowMs(io)) orelse return .not_running;
     };
-    if (waitGone(io, init.gpa, owner, controlTimeoutMs(init.environ_map))) return .stopped;
+    if (waitGone(io, init.gpa, owner, controlTimeoutMs(init.environ_map))) return .{ .stopped = owner.pid };
     return .{ .stuck = owner.pid };
 }
 
@@ -121,8 +122,68 @@ pub fn stop(init: std.process.Init) u8 {
     return 0;
 }
 
-/// `cc-ran daemon restart`。止めてから、Hook と同じ方法で起動し、元と違う持ち主の heartbeat を待つ。
+/// 起動し直した結果。
+const RestartOutcome = union(enum) {
+    restarted,
+    /// 止まらなかった daemon の pid（新しい daemon は起動していない）。
+    stuck: i64,
+    not_started,
+};
+
+/// 止めてから、Hook と同じ方法（spawnDetached、`daemon`、作業ディレクトリはデータディレクトリ）で起動し、
+/// 元の pid と違う持ち主の heartbeat が書かれるまで待つ。
+/// 止めている間に Hook が新しい daemon を起動していたら、自分で起動した daemon はロックが取れずにすぐ終わり、
+/// Hook の daemon が持ち主として見える。どちらでも「起動し直した」とみなす。
+fn restartDaemon(init: std.process.Init) !RestartOutcome {
+    const io = init.io;
+    const arena = init.arena.allocator();
+    const old_pid: ?i64 = switch (try stopDaemon(init)) {
+        .not_running => null,
+        .stopped => |pid| pid,
+        .stuck => |pid| return .{ .stuck = pid },
+    };
+
+    const data_dir = try paths.dataDir(arena, init.environ_map, builtin.os.tag);
+    try std.Io.Dir.cwd().createDirPath(io, data_dir);
+    const exe = try std.process.executablePathAlloc(io, arena);
+    try platform.spawnDetached(io, arena, &.{ exe, "daemon" }, data_dir);
+
+    const db_path = try std.fmt.allocPrintSentinel(arena, "{s}{c}cc-ran.db", .{ data_dir, std.fs.path.sep }, 0);
+    const deadline = nowMs(io) + controlTimeoutMs(init.environ_map);
+    while (true) {
+        if (try newOwnerStarted(arena, db_path, old_pid, nowMs(io))) return .restarted;
+        if (nowMs(io) >= deadline) return .not_started;
+        try io.sleep(.fromMilliseconds(poll_interval_ms), .awake);
+    }
+}
+
+/// old_pid と違う持ち主が動いていれば true。DB がまだない、開けない（作っている途中など）ときは false。
+fn newOwnerStarted(arena: std.mem.Allocator, db_path: [:0]const u8, old_pid: ?i64, now: i64) !bool {
+    var store = Store.open(db_path, .read_only, busy_timeout_ms) catch return false;
+    defer store.close();
+    const owner = (store.liveDaemon(arena, now) catch return false) orelse return false;
+    return old_pid == null or owner.pid != old_pid.?;
+}
+
+/// `cc-ran daemon restart`。
+/// - 動いていれば止める。止まらなければ、起動せずに「daemon が止まりません（pid N）。」で 1。
+/// - 起動して、新しい持ち主が動き出したら「daemon を起動し直しました。」で 0。上限を過ぎたら「daemon が起動しません。」で 1。
+/// - daemon が動いていなかったときは、起動だけする（同じく「起動し直しました」）。
 pub fn restart(init: std.process.Init) u8 {
-    _ = init;
-    @panic("TODO");
+    const outcome = restartDaemon(init) catch |err| {
+        reportError(init, "daemon を起動し直せません", err);
+        return 1;
+    };
+    switch (outcome) {
+        .restarted => writeOut(init, "daemon を起動し直しました。\n"),
+        .stuck => |pid| {
+            reportStuck(init, pid);
+            return 1;
+        },
+        .not_started => {
+            writeErr(init, "daemon が起動しません。\n");
+            return 1;
+        },
+    }
+    return 0;
 }

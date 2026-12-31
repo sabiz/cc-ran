@@ -235,3 +235,19 @@ test "cli daemon restart: a daemon that does not stop is not replaced" {
     cli.sleepMs(1_500);
     try std.testing.expectEqual(@as(?i64, null), f.daemonPid());
 }
+
+test "cli daemon restart: a daemon that does not start in time is reported" {
+    const f = try Fixture.init(.{ .suppress_daemon = false, .daemon_max_runtime_ms = 4_000 });
+    defer f.deinit();
+    try createDb(f);
+    // 1 ミリ秒では、起動した daemon が heartbeat を書く前に上限を過ぎる。
+    var env = try f.envWith("CC_RAN_DAEMON_CONTROL_TIMEOUT_MS", "1");
+    defer env.deinit();
+
+    const r = try f.runCli(&.{ "daemon", "restart" }, &env);
+    try std.testing.expectEqual(@as(?u8, 1), r.exit_code);
+    try std.testing.expectEqualStrings("", r.stdout);
+    try std.testing.expectEqualStrings("daemon が起動しません。\n", r.stderr);
+    // 起動した daemon は自分で終わる。deinit が終わるのを待てるよう、pid が記録されるまで待つ。
+    _ = f.waitUntil(8_000, daemonPidRecorded);
+}
