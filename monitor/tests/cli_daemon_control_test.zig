@@ -62,12 +62,15 @@ test "cli daemon stop: a running daemon exits cleanly" {
     var child = try f.spawnDaemon(null);
     defer child.kill(io);
     try std.testing.expect(f.waitUntil(8_000, daemonPidRecorded));
+    const pid = f.daemonPid().?;
 
     const r = try f.runCli(&.{ "daemon", "stop" }, null);
     try std.testing.expectEqual(@as(?u8, 0), r.exit_code);
     try std.testing.expectEqualStrings(stopped, r.stdout);
     try std.testing.expectEqualStrings("", r.stderr);
     try std.testing.expect(r.elapsed_ms < 6_000);
+    // 「止めました」と答えた時点で、daemon のプロセスはもう終わっている。
+    try std.testing.expect(!(try cc_ran.platform.isAlive(pid)));
 
     const result = try Fixture.waitChild(&child, start);
     try std.testing.expectEqual(@as(?u8, 0), result.exit_code);
