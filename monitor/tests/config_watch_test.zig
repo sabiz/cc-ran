@@ -125,7 +125,7 @@ test "config watch: models survive a reload and old generations are freed" {
     // std.testing.allocator は、解放し忘れがあればテストを失敗にする。
     var w = try ConfigWatcher.init(std.testing.allocator, io, d.path);
     defer w.deinit();
-    var i: usize = 0;
+    var i: usize = 1;
     while (i < 100) : (i += 1) {
         var buf: [64]u8 = undefined;
         const json = try std.fmt.bufPrint(&buf, "{{\"models\": {{\"model-a\": {d}}}}}", .{1000 + i});

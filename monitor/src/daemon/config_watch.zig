@@ -23,21 +23,51 @@ pub const ConfigWatcher = struct {
 
     /// path を読んで始める（ない、読めないなら既定値）。path は複製して持つ。
     pub fn init(gpa: std.mem.Allocator, io: std.Io, path: []const u8) !ConfigWatcher {
-        _ = gpa;
-        _ = io;
-        _ = path;
-        @panic("TODO");
+        var self: ConfigWatcher = .{
+            .gpa = gpa,
+            .path = try gpa.dupe(u8, path),
+            .arena = std.heap.ArenaAllocator.init(gpa),
+        };
+        errdefer self.deinit();
+        _ = try self.refresh(io);
+        return self;
     }
 
     /// 中身が前回と違えば読み直して true。同じなら false。
     pub fn refresh(self: *ConfigWatcher, io: std.Io) !bool {
-        _ = self;
-        _ = io;
-        @panic("TODO");
+        const bytes = std.Io.Dir.cwd().readFileAlloc(io, self.path, self.gpa, .limited(max_config_bytes)) catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            error.FileNotFound => {
+                if (self.hash == null) return false;
+                self.replace(std.heap.ArenaAllocator.init(self.gpa), .{}, null);
+                return true;
+            },
+            // 保存の途中などで一時的に読めないだけかもしれないので、前の設定を使い続ける。
+            else => return false,
+        };
+        defer self.gpa.free(bytes);
+
+        const hash = std.hash.Wyhash.hash(0, bytes);
+        if (self.hash) |previous| {
+            if (previous == hash) return false;
+        }
+        var next = std.heap.ArenaAllocator.init(self.gpa);
+        errdefer next.deinit();
+        const config = try config_mod.parse(next.allocator(), bytes);
+        self.replace(next, config, hash);
+        return true;
+    }
+
+    /// 新しい世代に入れ替え、古い arena を解放する。
+    fn replace(self: *ConfigWatcher, arena: std.heap.ArenaAllocator, config: config_mod.Config, hash: ?u64) void {
+        self.arena.deinit();
+        self.arena = arena;
+        self.config = config;
+        self.hash = hash;
     }
 
     pub fn deinit(self: *ConfigWatcher) void {
-        _ = self;
-        @panic("TODO");
+        self.arena.deinit();
+        self.gpa.free(self.path);
     }
 };

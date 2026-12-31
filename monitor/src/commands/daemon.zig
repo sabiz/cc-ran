@@ -17,6 +17,7 @@
 //! - sessions_dir：paths.sessionsDir。
 //! - table：root.zig の models_json を ModelTable.parse したもの。
 //! - config：`<データディレクトリ>/config.json` を config.parse したもの。ファイルがなければ既定値。
+//!   tick の前に毎回 ConfigWatcher.refresh で読み直す（中身が変わったときだけ。daemon/config_watch.zig）。
 //! - prober：platform.isAlive と platform.processStart を呼ぶもの（エラーは「生きている」「分からない」として扱う）。
 //! - now：UTC の epoch ミリ秒（tick ごとに取り直す）。
 
@@ -27,14 +28,12 @@ const platform = @import("../platform/platform.zig");
 const Store = @import("../store.zig").Store;
 const tick = @import("../daemon/tick.zig");
 const context = @import("../context.zig");
-const config_mod = @import("../config.zig");
+const ConfigWatcher = @import("../daemon/config_watch.zig").ConfigWatcher;
 
 /// tick と heartbeat の間隔（spec §9 の 2 秒）。
 pub const tick_interval_ms: i64 = 2_000;
 /// daemon の busy_timeout。hook の短い書き込みを待つ。
 pub const busy_timeout_ms: i32 = 5_000;
-/// config.json を読む上限。
-const max_config_bytes: usize = 1024 * 1024;
 
 /// 終了コード：正常終了とロックが取れなかった場合は 0、DB を開けなかった場合は 1。
 pub fn run(init: std.process.Init) u8 {
@@ -69,16 +68,6 @@ fn maxRuntimeMs(env: *const std.process.Environ.Map) ?i64 {
     return if (value > 0) value else null;
 }
 
-/// `<データディレクトリ>/config.json`。読めなければ既定値。
-fn loadConfig(io: std.Io, arena: std.mem.Allocator, data_dir: []const u8) !config_mod.Config {
-    const config_path = try std.fmt.allocPrint(arena, "{s}{c}config.json", .{ data_dir, std.fs.path.sep });
-    const bytes = std.Io.Dir.cwd().readFileAlloc(io, config_path, arena, .limited(max_config_bytes)) catch |err| switch (err) {
-        error.OutOfMemory => return error.OutOfMemory,
-        else => return .{},
-    };
-    return config_mod.parse(arena, bytes);
-}
-
 fn serve(init: std.process.Init) !u8 {
     const io = init.io;
     const arena = init.arena.allocator();
@@ -99,14 +88,16 @@ fn serve(init: std.process.Init) !u8 {
     // close より先に走る（defer は逆順）。
     defer store.checkpoint() catch {};
 
-    const config = try loadConfig(io, arena, data_dir);
+    const config_path = try std.fmt.allocPrint(arena, "{s}{c}config.json", .{ data_dir, std.fs.path.sep });
+    var watcher = try ConfigWatcher.init(init.gpa, io, config_path);
+    defer watcher.deinit();
     var ctx: tick.Context = .{
         .io = io,
         .gpa = init.gpa,
         .store = &store,
         .sessions_dir = try paths.sessionsDir(arena, init.environ_map, builtin.os.tag),
         .table = try context.ModelTable.parse(arena, @embedFile("models_json")),
-        .config = &config,
+        .config = &watcher.config,
         .prober = PlatformProber.prober(),
         .daemon_pid = pid,
     };
@@ -128,6 +119,8 @@ fn serve(init: std.process.Init) !u8 {
         const now = nowMs(io);
         // false はロックを奪われたということ。エラー（Busy など）のときは続ける。
         if (!(store.heartbeat(pid, now) catch true)) break;
+        // 読み直しの失敗（メモリ不足）は、前の設定のまま続ける。
+        _ = watcher.refresh(io) catch false;
         tick.tick(&ctx, now) catch {};
     }
     return 0;
