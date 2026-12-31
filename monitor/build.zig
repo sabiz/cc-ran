@@ -19,6 +19,7 @@ const test_files = [_][]const u8{
     "tests/tick_test.zig",
     "tests/cli_hook_test.zig",
     "tests/cli_daemon_test.zig",
+    "tests/cli_daemon_control_test.zig",
     "tests/cli_status_test.zig",
     "tests/time_text_test.zig",
 };

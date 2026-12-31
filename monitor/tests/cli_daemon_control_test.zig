@@ -1,0 +1,164 @@
+//! `cc-ran daemon stop` と `cc-ran daemon restart` のテスト。ビルドした本物の cc-ran を実行する（cli_support.zig）。
+//! daemon は CC_RAN_DAEMON_MAX_RUNTIME_MS の時間で自分から終わるので、テストが失敗しても残り続けない。
+
+const std = @import("std");
+const cc_ran = @import("cc_ran");
+const cli = @import("cli_support.zig");
+
+const Fixture = cli.Fixture;
+const Store = cc_ran.store.Store;
+const io = cli.io;
+
+const usage = "usage: cc-ran <hook|daemon [stop|restart]|status|doctor>\n";
+const stopped = "daemon を止めました。\n";
+const not_running = "daemon は動いていません。\n";
+
+fn daemonPidRecorded(f: *Fixture) bool {
+    return f.daemonPid() != null;
+}
+
+fn walSize(f: *Fixture) !u64 {
+    const wal_path = try std.fmt.allocPrint(f.arena(), "{s}-wal", .{f.db_path});
+    const stat = try std.Io.Dir.cwd().statFile(io, wal_path, .{});
+    return stat.size;
+}
+
+/// DB を作り（heartbeat はなし）、閉じる。
+fn createDb(f: *Fixture) !void {
+    try f.tmp.dir.createDirPath(io, "home");
+    var store = try Store.open(f.db_path, .read_write_create, 1_000);
+    defer store.close();
+    try store.ensureSchema();
+}
+
+/// monitor_state の持ち主を、テストのプロセス自身にする。proc_start が null なら本当の開始時刻を書く。
+/// heartbeat は今。テストのプロセスは終わらないので「止まらない daemon」になる。
+fn ownByThisProcess(f: *Fixture, proc_start: ?[]const u8) !i64 {
+    const pid = try cc_ran.platform.currentPid();
+    const start = proc_start orelse (try cc_ran.platform.processStart(f.arena(), pid)) orelse return error.NoProcStart;
+    var raw = try f.raw();
+    defer raw.close();
+    const sql = try std.fmt.allocPrintSentinel(f.arena(),
+        "UPDATE monitor_state SET daemon_pid = {d}, daemon_proc_start = '{s}', daemon_heartbeat_at = {d}",
+        .{ pid, start, cli.nowMs() }, 0);
+    try raw.mustExec(sql);
+    return pid;
+}
+
+// ---------------------------------------------------------------------------
+// stop
+// ---------------------------------------------------------------------------
+
+test "cli daemon stop: a running daemon exits cleanly" {
+    const f = try Fixture.init(.{ .suppress_daemon = false, .daemon_max_runtime_ms = 20_000 });
+    defer f.deinit();
+    try f.tmp.dir.createDirPath(io, "home");
+    // この接続を開いたままにして、最後の接続が閉じるときの自動の後始末で WAL が消えないようにする。
+    var store = try Store.open(f.db_path, .read_write_create, 1_000);
+    defer store.close();
+    try store.ensureSchema();
+
+    const start = cli.nowMs();
+    var child = try f.spawnDaemon(null);
+    defer child.kill(io);
+    try std.testing.expect(f.waitUntil(8_000, daemonPidRecorded));
+
+    const r = try f.runCli(&.{ "daemon", "stop" }, null);
+    try std.testing.expectEqual(@as(?u8, 0), r.exit_code);
+    try std.testing.expectEqualStrings(stopped, r.stdout);
+    try std.testing.expectEqualStrings("", r.stderr);
+    try std.testing.expect(r.elapsed_ms < 6_000);
+
+    const result = try Fixture.waitChild(&child, start);
+    try std.testing.expectEqual(@as(?u8, 0), result.exit_code);
+    // 最大実行時間（20 秒）より、ずっと前に終わっている。
+    try std.testing.expect(result.elapsed_ms < 15_000);
+    try std.testing.expectEqual(@as(u64, 0), try walSize(f));
+    try std.testing.expectEqual(@as(?i64, null), f.daemonPid());
+}
+
+test "cli daemon stop: nothing running" {
+    const f = try Fixture.init(.{ .suppress_daemon = false });
+    defer f.deinit();
+    try createDb(f);
+
+    const r = try f.runCli(&.{ "daemon", "stop" }, null);
+    try std.testing.expectEqual(@as(?u8, 0), r.exit_code);
+    try std.testing.expectEqualStrings(not_running, r.stdout);
+    try std.testing.expectEqualStrings("", r.stderr);
+}
+
+test "cli daemon stop: no database" {
+    const f = try Fixture.init(.{ .suppress_daemon = false });
+    defer f.deinit();
+
+    const r = try f.runCli(&.{ "daemon", "stop" }, null);
+    try std.testing.expectEqual(@as(?u8, 0), r.exit_code);
+    try std.testing.expectEqualStrings(not_running, r.stdout);
+    try std.testing.expect(!f.dbExists());
+}
+
+test "cli daemon stop: a second stop finds nothing running" {
+    const f = try Fixture.init(.{ .suppress_daemon = false, .daemon_max_runtime_ms = 20_000 });
+    defer f.deinit();
+    const start = cli.nowMs();
+    var child = try f.spawnDaemon(null);
+    defer child.kill(io);
+    try std.testing.expect(f.waitUntil(8_000, daemonPidRecorded));
+
+    const first = try f.runCli(&.{ "daemon", "stop" }, null);
+    try std.testing.expectEqualStrings(stopped, first.stdout);
+    _ = try Fixture.waitChild(&child, start);
+
+    const second = try f.runCli(&.{ "daemon", "stop" }, null);
+    try std.testing.expectEqual(@as(?u8, 0), second.exit_code);
+    try std.testing.expectEqualStrings(not_running, second.stdout);
+}
+
+test "cli daemon stop: a reused pid counts as gone" {
+    const f = try Fixture.init(.{});
+    defer f.deinit();
+    // 記録された pid が、今は別のプロセス（開始時刻が違う）に使われている。
+    _ = try ownByThisProcess(f, "not-this-process");
+
+    const r = try f.runCli(&.{ "daemon", "stop" }, null);
+    try std.testing.expectEqual(@as(?u8, 0), r.exit_code);
+    try std.testing.expectEqualStrings(stopped, r.stdout);
+    try std.testing.expect(r.elapsed_ms < 1_000);
+}
+
+test "cli daemon stop: a daemon that does not exit times out" {
+    const f = try Fixture.init(.{});
+    defer f.deinit();
+    const pid = try ownByThisProcess(f, null);
+    var env = try f.envWith("CC_RAN_DAEMON_CONTROL_TIMEOUT_MS", "1000");
+    defer env.deinit();
+
+    const r = try f.runCli(&.{ "daemon", "stop" }, &env);
+    try std.testing.expectEqual(@as(?u8, 1), r.exit_code);
+    try std.testing.expectEqualStrings("", r.stdout);
+    const expected = try std.fmt.allocPrint(f.arena(), "daemon が止まりません（pid {d}）。\n", .{pid});
+    try std.testing.expectEqualStrings(expected, r.stderr);
+    try std.testing.expect(r.elapsed_ms < 3_000);
+}
+
+// ---------------------------------------------------------------------------
+// 使い方
+// ---------------------------------------------------------------------------
+
+test "cli daemon: an unknown daemon argument prints usage" {
+    const f = try Fixture.init(.{});
+    defer f.deinit();
+    const r = try f.runCli(&.{ "daemon", "foo" }, null);
+    try std.testing.expectEqual(@as(?u8, 1), r.exit_code);
+    try std.testing.expectEqualStrings("", r.stdout);
+    try std.testing.expectEqualStrings(usage, r.stderr);
+}
+
+test "cli: usage lists daemon stop and restart" {
+    const f = try Fixture.init(.{});
+    defer f.deinit();
+    const r = try f.runCli(&.{}, null);
+    try std.testing.expectEqual(@as(?u8, 1), r.exit_code);
+    try std.testing.expectEqualStrings(usage, r.stderr);
+}
