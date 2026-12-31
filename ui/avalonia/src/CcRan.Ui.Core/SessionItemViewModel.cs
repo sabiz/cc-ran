@@ -1,10 +1,17 @@
 using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
 
 namespace CcRan.Ui.Core;
 
 /// <summary>一覧の 1 行（spec §7.1）。判定はせず、<see cref="SessionRow"/> の値を表示用にするだけ。</summary>
-public partial class SessionItemViewModel(SessionRow row, TimeProvider time) : ObservableObject
+public partial class SessionItemViewModel(SessionRow row, TimeProvider time, SessionListViewModel? owner = null) : ObservableObject
 {
+    /// <summary>「フォルダを開く」（行の左クリックと、右クリックのメニュー）。owner と cwd がなければ実行できない。</summary>
+    public IRelayCommand OpenFolderCommand => throw new NotImplementedException($"owner: {owner is not null}");
+
+    /// <summary>「パスをコピー」（右クリックのメニュー）。owner と cwd がなければ実行できない。</summary>
+    public IRelayCommand CopyPathCommand => throw new NotImplementedException();
+
     private string _elapsedText = FormatElapsed(time.GetUtcNow().ToUnixTimeMilliseconds() - row.AttentionSince);
 
     /// <summary>元の行。</summary>

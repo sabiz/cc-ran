@@ -12,6 +12,30 @@ using Microsoft.Extensions.Time.Testing;
 
 namespace CcRan.Ui.Tests;
 
+/// <summary>行の操作を記録する偽物。<see cref="OpenError"/> を入れると開くのに失敗する。</summary>
+internal sealed class RecordingSessionActions : ISessionActions
+{
+    public List<string> Opened { get; } = [];
+
+    public List<string> Copied { get; } = [];
+
+    public string? OpenError { get; set; }
+
+    public bool TryOpenFolder(string path, out string? error)
+    {
+        Opened.Add(path);
+        error = OpenError;
+        return error is null;
+    }
+
+    public bool TryCopyText(string text, out string? error)
+    {
+        Copied.Add(text);
+        error = null;
+        return true;
+    }
+}
+
 /// <summary>起動の呼び出しを数える偽物。</summary>
 internal sealed class CountingStarter : IProcessStarter
 {
@@ -47,9 +71,9 @@ public sealed class SessionListWindowTests
 
     private static Snapshot Ok(params SessionRow[] rows) => new(SnapshotKind.Ok, Healthy, rows);
 
-    private (SessionListWindow Window, SessionListViewModel Vm) Show(Snapshot snapshot, DaemonLauncher? launcher = null, double width = 640, double height = 600)
+    private (SessionListWindow Window, SessionListViewModel Vm) Show(Snapshot snapshot, DaemonLauncher? launcher = null, double width = 640, double height = 600, ISessionActions? actions = null)
     {
-        var vm = new SessionListViewModel(_time, launcher);
+        var vm = new SessionListViewModel(_time, launcher, actions);
         vm.Apply(snapshot);
         var window = new SessionListWindow { DataContext = vm, Width = width, Height = height };
         window.Show();
@@ -458,5 +482,117 @@ public sealed class SessionListWindowTests
             var control = Find<Control>(window, name);
             Assert.True(Top(control, window) >= bottom - 0.5, $"{name} の上端 {Top(control, window)} がタイトルバーの下端 {bottom} より上にあります");
         }
+    }
+
+    private static Point CenterOf(Control control, Window window) =>
+        control.TranslatePoint(new Point(control.Bounds.Width / 2, control.Bounds.Height / 2), window)!.Value;
+
+    [AvaloniaFact]
+    public void Clicking_a_row_opens_its_folder()
+    {
+        var actions = new RecordingSessionActions();
+        var (window, _) = Show(Ok(Row("a", cwd: "/work/a"), Row("b", cwd: "/work/b")), actions: actions);
+
+        var center = CenterOf(FindAll<Border>(window, "SessionRow")[1], window);
+        window.MouseDown(center, MouseButton.Left);
+        window.MouseUp(center, MouseButton.Left);
+        Layout(window);
+
+        Assert.Equal(["/work/b"], actions.Opened);
+    }
+
+    [AvaloniaFact]
+    public void Clicking_a_row_without_cwd_does_nothing()
+    {
+        var actions = new RecordingSessionActions();
+        var (window, vm) = Show(Ok(Row("a", cwd: null)), actions: actions);
+
+        var center = CenterOf(FindAll<Border>(window, "SessionRow")[0], window);
+        window.MouseDown(center, MouseButton.Left);
+        window.MouseUp(center, MouseButton.Left);
+        Layout(window);
+
+        Assert.Empty(actions.Opened);
+        Assert.Null(vm.LastError);
+    }
+
+    [AvaloniaFact]
+    public void Right_click_does_not_open_the_folder()
+    {
+        var actions = new RecordingSessionActions();
+        var (window, _) = Show(Ok(Row("a", cwd: "/work/a")), actions: actions);
+
+        var center = CenterOf(FindAll<Border>(window, "SessionRow")[0], window);
+        window.MouseDown(center, MouseButton.Right);
+        window.MouseUp(center, MouseButton.Right);
+        Layout(window);
+
+        Assert.Empty(actions.Opened);
+    }
+
+    [AvaloniaFact]
+    public void Row_menu_opens_the_folder_and_copies_the_path()
+    {
+        var actions = new RecordingSessionActions();
+        var (window, _) = Show(Ok(Row("a", cwd: "/work/a"), Row("b", cwd: "/work/b")), actions: actions);
+
+        var row = FindAll<Border>(window, "SessionRow")[1];
+        var menu = row.ContextMenu ?? throw new InvalidOperationException("行に右クリックのメニューがありません。");
+        menu.Open(row);
+        Layout(window);
+
+        var items = menu.Items.OfType<MenuItem>().ToList();
+        Assert.Equal(["フォルダを開く", "パスをコピー"], items.Select(item => item.Header as string));
+        foreach (var item in items)
+        {
+            Assert.True(item.Command?.CanExecute(item.CommandParameter), $"「{item.Header}」が押せません");
+            item.Command!.Execute(item.CommandParameter);
+        }
+
+        menu.Close();
+        Assert.Equal(["/work/b"], actions.Opened);
+        Assert.Equal(["/work/b"], actions.Copied);
+    }
+
+    [AvaloniaFact]
+    public void Row_menu_is_disabled_without_cwd()
+    {
+        var (window, _) = Show(Ok(Row("a", cwd: null)), actions: new RecordingSessionActions());
+
+        var row = FindAll<Border>(window, "SessionRow")[0];
+        var menu = row.ContextMenu ?? throw new InvalidOperationException("行に右クリックのメニューがありません。");
+        menu.Open(row);
+        Layout(window);
+
+        foreach (var item in menu.Items.OfType<MenuItem>())
+        {
+            Assert.False(item.Command?.CanExecute(item.CommandParameter) ?? false, $"「{item.Header}」が押せてしまいます");
+        }
+
+        menu.Close();
+    }
+
+    [AvaloniaFact]
+    public void Failed_open_shows_in_ErrorText()
+    {
+        var actions = new RecordingSessionActions { OpenError = "フォルダが見つかりません：/work/a" };
+        var (window, _) = Show(Ok(Row("a", cwd: "/work/a")), actions: actions);
+
+        var center = CenterOf(FindAll<Border>(window, "SessionRow")[0], window);
+        window.MouseDown(center, MouseButton.Left);
+        window.MouseUp(center, MouseButton.Left);
+        Layout(window);
+
+        var error = Find<TextBlock>(window, "ErrorText");
+        Assert.True(Shown(error));
+        Assert.Equal("フォルダが見つかりません：/work/a", error.Text);
+    }
+
+    [AvaloniaFact]
+    public void Rows_show_a_hand_cursor()
+    {
+        var (window, _) = Show(Ok(Row("a")));
+
+        Assert.NotNull(FindAll<Border>(window, "SessionRow")[0].Cursor);
     }
 }

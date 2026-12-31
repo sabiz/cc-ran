@@ -15,10 +15,11 @@ public enum BannerKind { None, MonitorStopped, PluginMissing, ContractMismatch }
 /// <item>バナー：DB がない → 監視停止中とプラグイン未導入。daemon が止まっている → 監視停止中。Hook を受け取っていない → プラグイン未導入。契約の major が違う → バージョン不一致だけ（行は出さない）。</item>
 /// <item>読めなかったとき（<see cref="SnapshotKind.Unavailable"/>）は、前の表示を残して <see cref="LastError"/> に理由を出す。次に読めたら消す。</item>
 /// <item>「daemon を起動」（<see cref="StartDaemonCommand"/>）の失敗は <see cref="LastError"/> に出す。次の起動に成功するか、daemon が動いていると読めたら消す。読み取りのエラーとは別に持ち、読み取りのエラーを優先して出す。</item>
+/// <item>行の操作（<see cref="OpenFolder"/>、<see cref="CopyPath"/>）の失敗は <see cref="LastError"/> に出す。次の行の操作に成功したら消す。優先は、読み取り、daemon の起動、行の操作の順。</item>
 /// <item>UI スレッドから呼ぶ（<see cref="Sessions"/> を変えるため）。</item>
 /// </list>
 /// </summary>
-public partial class SessionListViewModel(TimeProvider time, DaemonLauncher? launcher = null) : ObservableObject
+public partial class SessionListViewModel(TimeProvider time, DaemonLauncher? launcher = null, ISessionActions? actions = null) : ObservableObject
 {
     private RelayCommand? _startDaemonCommand;
 
@@ -95,6 +96,12 @@ public partial class SessionListViewModel(TimeProvider time, DaemonLauncher? lau
 
     /// <summary>「daemon を起動」。launcher がなければ実行できない。</summary>
     public IRelayCommand StartDaemonCommand => _startDaemonCommand ??= new RelayCommand(StartDaemon, () => launcher is not null);
+
+    /// <summary>行の cwd をファイルマネージャーで開く。actions か cwd がなければ何もしない。</summary>
+    public void OpenFolder(SessionItemViewModel item) => throw new NotImplementedException($"actions: {actions is not null}");
+
+    /// <summary>行の cwd をクリップボードに入れる。actions か cwd がなければ何もしない。</summary>
+    public void CopyPath(SessionItemViewModel item) => throw new NotImplementedException();
 
     /// <summary>各行の経過時間の表示を更新する。</summary>
     public void Tick()
