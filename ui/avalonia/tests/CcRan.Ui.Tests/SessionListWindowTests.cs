@@ -617,6 +617,55 @@ public sealed class SessionListWindowTests
     }
 
     [AvaloniaFact]
+    public void Row_menu_stays_open_when_a_row_above_goes_away()
+    {
+        var (window, vm) = Show(Ok(Row("a", cwd: "/work/a"), Row("b", cwd: "/work/b")), actions: new RecordingSessionActions());
+        var row = FindAll<Border>(window, "SessionRow")[1];
+        var menu = row.ContextMenu!;
+        menu.Open(row);
+        Layout(window);
+        Assert.True(menu.IsOpen);
+
+        // 上のセッション a が終わって一覧から消える。b の位置は変わるが、b 自身は動かしていない。
+        vm.Apply(Ok(Row("b", cwd: "/work/b")));
+        Layout(window);
+
+        Assert.True(menu.IsOpen, "上の行が消えたときに、下の行のメニューが閉じました");
+        Assert.Same(row, Assert.Single(FindAll<Border>(window, "SessionRow")));
+        menu.Close();
+    }
+
+    [AvaloniaFact]
+    public void Clicking_to_close_a_row_menu_does_not_open_a_folder()
+    {
+        var actions = new RecordingSessionActions();
+        var (window, _) = Show(Ok(Row("a", cwd: "/work/a"), Row("b", cwd: "/work/b")), actions: actions);
+        var rows = FindAll<Border>(window, "SessionRow");
+        var first = CenterOf(rows[0], window);
+        var second = CenterOf(rows[1], window);
+
+        window.MouseDown(first, MouseButton.Right);
+        window.MouseUp(first, MouseButton.Right);
+        Layout(window);
+        Assert.True(rows[0].ContextMenu!.IsOpen);
+
+        // メニューをやめるつもりで、別の行を左クリックする。
+        window.MouseDown(second, MouseButton.Left);
+        window.MouseUp(second, MouseButton.Left);
+        Layout(window);
+
+        Assert.False(rows[0].ContextMenu!.IsOpen);
+        Assert.Empty(actions.Opened);
+
+        // メニューが閉じた後の左クリックは、いつもどおりフォルダを開く。
+        window.MouseDown(second, MouseButton.Left);
+        window.MouseUp(second, MouseButton.Left);
+        Layout(window);
+
+        Assert.Equal(["/work/b"], actions.Opened);
+    }
+
+    [AvaloniaFact]
     public void Row_content_follows_a_change_in_place()
     {
         var (window, vm) = Show(Ok(Row("a", Attention.Working)));
