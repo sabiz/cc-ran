@@ -86,9 +86,19 @@ public partial class SessionListViewModel(TimeProvider time, DaemonLauncher? lau
     /// <summary>
     /// <see cref="Sessions"/> を rows の順にそろえる。同じ <c>session_id</c> の行は同じ ViewModel のまま中身を変え、
     /// 新しい行は足し、なくなった行は消す（作り直すと、行の右クリックのメニューやマウスの位置が消えるため）。
+    /// なくなった行を先に消す。後に回すと、上の行が消えただけで下の行がすべて Move され、表示が作り直される。
     /// </summary>
     private void Reconcile(IReadOnlyList<SessionRow> rows)
     {
+        var ids = rows.Select(row => row.SessionId).ToHashSet();
+        for (var k = Sessions.Count - 1; k >= 0; k--)
+        {
+            if (!ids.Contains(Sessions[k].SessionId))
+            {
+                Sessions.RemoveAt(k);
+            }
+        }
+
         for (var i = 0; i < rows.Count; i++)
         {
             var row = rows[i];

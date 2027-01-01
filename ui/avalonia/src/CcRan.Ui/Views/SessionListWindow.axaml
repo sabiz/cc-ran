@@ -171,7 +171,7 @@
               <!-- 左クリックで作業フォルダを開く。右クリックでメニュー。 -->
               <Border x:Name="SessionRow" Classes="session-row" BorderThickness="0,0,0,1" Cursor="Hand" Tapped="OnRowTapped">
                 <Border.ContextMenu>
-                  <ContextMenu>
+                  <ContextMenu Opened="OnRowMenuOpened" Closed="OnRowMenuClosed">
                     <MenuItem Header="フォルダを開く" Command="{Binding OpenFolderCommand}" />
                     <MenuItem Header="パスをコピー" Command="{Binding CopyPathCommand}" />
                   </ContextMenu>

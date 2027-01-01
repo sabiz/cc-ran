@@ -657,12 +657,37 @@ public sealed class SessionListWindowTests
         Assert.False(rows[0].ContextMenu!.IsOpen);
         Assert.Empty(actions.Opened);
 
-        // メニューが閉じた後の左クリックは、いつもどおりフォルダを開く。
-        window.MouseDown(second, MouseButton.Left);
-        window.MouseUp(second, MouseButton.Left);
+        // メニューが閉じた後の左クリックは、いつもどおりフォルダを開く（同じ場所をすぐ押すとダブルクリックになるので、別の行で）。
+        window.MouseDown(first, MouseButton.Left);
+        window.MouseUp(first, MouseButton.Left);
         Layout(window);
 
-        Assert.Equal(["/work/b"], actions.Opened);
+        Assert.Equal(["/work/a"], actions.Opened);
+    }
+
+    [AvaloniaFact]
+    public void A_click_after_the_menu_closed_without_clicking_opens_the_folder()
+    {
+        var actions = new RecordingSessionActions();
+        var (window, _) = Show(Ok(Row("a", cwd: "/work/a")), actions: actions);
+        var row = FindAll<Border>(window, "SessionRow")[0];
+        var center = CenterOf(row, window);
+
+        window.MouseDown(center, MouseButton.Right);
+        window.MouseUp(center, MouseButton.Right);
+        Layout(window);
+        Assert.True(row.ContextMenu!.IsOpen);
+
+        // Esc や項目の選択のように、クリック以外で閉じる。
+        row.ContextMenu.Close();
+        Dispatcher.UIThread.RunJobs();
+        Layout(window);
+
+        window.MouseDown(center + new Vector(0, 10), MouseButton.Left);
+        window.MouseUp(center + new Vector(0, 10), MouseButton.Left);
+        Layout(window);
+
+        Assert.Equal(["/work/a"], actions.Opened);
     }
 
     [AvaloniaFact]
