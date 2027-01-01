@@ -9,7 +9,7 @@ namespace CcRan.Ui;
 /// 行の操作の本物。
 /// <list type="bullet">
 /// <item>フォルダ：なければ「フォルダが見つかりません：&lt;path&gt;」。Windows は <c>explorer.exe</c>、Mac は <c>open</c>、
-/// Linux は <c>xdg-open</c> に、パスを 1 つの引数（<see cref="ProcessStartInfo.ArgumentList"/>）で渡す。終了は待たない。</item>
+/// Linux は <c>xdg-open</c> に、パスを 1 つの引数で渡す（Windows は引用符で囲んだ <see cref="ProcessStartInfo.Arguments"/>、ほかは <see cref="ProcessStartInfo.ArgumentList"/>）。終了は待たない。</item>
 /// <item>コピー：<paramref name="topLevel"/> のクリップボードに入れる（待たない）。ウィンドウがなければ失敗。</item>
 /// <item><paramref name="start"/> はプロセスを起動し、失敗の理由を返す（成功なら null）。テストで差し替える。</item>
 /// </list>
@@ -30,7 +30,16 @@ public sealed class DesktopSessionActions(Func<TopLevel?> topLevel, Func<Process
         }
 
         var info = new ProcessStartInfo(FileManager) { UseShellExecute = false, CreateNoWindow = true };
-        info.ArgumentList.Add(path);
+        if (OperatingSystem.IsWindows())
+        {
+            // explorer.exe はカンマでも引数を区切る。ArgumentList は空白がないと引用符を付けないので、自分で囲む
+            // （Windows のパスに " は使えない）。
+            info.Arguments = "\"" + path + "\"";
+        }
+        else
+        {
+            info.ArgumentList.Add(path);
+        }
         var failure = _start(info);
         error = failure is null ? null : $"フォルダを開けません：{path}（{failure}）";
         return failure is null;

@@ -35,9 +35,38 @@ public sealed class DesktopSessionActionsTests : IDisposable
         Assert.Null(error);
         var info = Assert.Single(_started);
         Assert.Equal(ExpectedFileManager(), info.FileName);
-        // 空白を含むパスも、1 つの引数のまま渡す（引用符の付け方に頼らない）。
-        Assert.Equal([_folder], info.ArgumentList);
-        Assert.True(string.IsNullOrEmpty(info.Arguments));
+        AssertPassedAsOneArgument(_folder, info);
+    }
+
+    [Fact]
+    public void Folder_with_a_comma_is_opened_as_one_path()
+    {
+        var folder = Path.Combine(_folder, "a,b");
+        Directory.CreateDirectory(folder);
+
+        var opened = Make().TryOpenFolder(folder, out var error);
+
+        Assert.True(opened);
+        Assert.Null(error);
+        AssertPassedAsOneArgument(folder, Assert.Single(_started));
+    }
+
+    /// <summary>
+    /// パスを 1 つの引数のまま渡す。explorer.exe はカンマでも引数を区切るので、Windows では空白がなくても必ず引用符で囲む
+    /// （.NET の ArgumentList は空白がなければ囲まない）。ほかの OS は ArgumentList で渡す。
+    /// </summary>
+    private static void AssertPassedAsOneArgument(string path, ProcessStartInfo info)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.Equal("\"" + path + "\"", info.Arguments);
+            Assert.Empty(info.ArgumentList);
+        }
+        else
+        {
+            Assert.Equal([path], info.ArgumentList);
+            Assert.True(string.IsNullOrEmpty(info.Arguments));
+        }
     }
 
     [Fact]
