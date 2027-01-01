@@ -101,6 +101,13 @@ public sealed class SessionListWindowTests
         control.IsVisible && control.GetVisualAncestors().OfType<Control>().All(ancestor => ancestor.IsVisible);
 
     [AvaloniaFact]
+    public void Window_has_the_app_icon()
+    {
+        var (window, _) = Show(Ok());
+        Assert.NotNull(window.Icon);
+    }
+
+    [AvaloniaFact]
     public void Rows_render_in_order()
     {
         var (window, _) = Show(Ok(Row("gamma", sortRank: 0), Row("alpha", sortRank: 1), Row("beta", sortRank: 2)));
