@@ -31,3 +31,22 @@ jobs:
         with:
           global-json-file: ui/avalonia/global.json
       - run: dotnet test
+      # 配布物と同じ Native AOT の発行が、警告なし（TreatWarningsAsErrors）で通ることを確かめる。
+      - name: Publish (Native AOT, win-x64)
+        if: runner.os == 'Windows'
+        run: dotnet publish src/CcRan.Ui -r win-x64 -c Release -o ../../publish/win-x64
+      - name: Publish (Native AOT, osx-arm64)
+        if: runner.os == 'macOS'
+        run: dotnet publish src/CcRan.Ui -r osx-arm64 -c Release -o ../../publish/osx-arm64
+      - name: Build cc-ran-ui.app
+        if: runner.os == 'macOS'
+        run: |
+          bash packaging/macos/build-app.sh ../../publish/osx-arm64 ../../dist
+          # artifact は実行権限を保たないので、ditto で zip にしてから上げる。
+          ditto -c -k --keepParent ../../dist/cc-ran-ui.app ../../dist/cc-ran-ui-macos-arm64.zip
+      - uses: actions/upload-artifact@v7
+        if: runner.os == 'macOS'
+        with:
+          name: cc-ran-ui-macos-arm64
+          path: dist/cc-ran-ui-macos-arm64.zip
+          if-no-files-found: error

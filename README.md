@@ -113,16 +113,53 @@ cc-ran daemon stop
 2. 上の手順で daemon を止めます。
 3. `cc-ran` の実行ファイルを消し、追加した PATH を戻します。
 4. データも消したい場合は、次のディレクトリを削除します。
-   - Windows：`%LOCALAPPDATA%\cc-ran\`（`bin\` もこの中にあります）
+   - Windows：`%LOCALAPPDATA%\cc-ran\`（`bin\` と、UI を入れた `ui\` もこの中にあります。先に cc-ran-ui を終了します）
    - macOS：`~/Library/Application Support/cc-ran/`
 
-### リリースの作り方（メンテナー向け）
+## インストール（UI の `cc-ran-ui`）
 
-タグ `monitor/v<バージョン>` を push すると、[`release.yml`](.github/workflows/release.yml) が Windows と macOS でテストを流し、2 つの zip を Release に添付します。
+トレイ（macOS はメニューバー）に要対応の件数を出し、セッションの一覧を開くアプリです。監視側の `cc-ran` を先に入れておきます。「daemon を起動」「daemon を再起動」は、`cc-ran` を呼び出して行います。
+
+[Releases](https://github.com/sabiz/cc-ran/releases) から、`ui/v<バージョン>` の zip をダウンロードします。
+
+**Windows**（PowerShell）：`%LOCALAPPDATA%\cc-ran\ui\` に展開して起動します。zip には `cc-ran-ui.exe` と、一緒に必要な DLL が入っています。
+
+```powershell
+$ui = "$env:LOCALAPPDATA\cc-ran\ui"
+New-Item -ItemType Directory -Force $ui | Out-Null
+Expand-Archive .\cc-ran-ui-<バージョン>-windows-x64.zip -DestinationPath $ui -Force
+Get-ChildItem $ui | Unblock-File
+& "$ui\cc-ran-ui.exe"
+```
+
+ログオン時に起動したい場合は、`cc-ran-ui.exe` のショートカットをスタートアップ フォルダー（エクスプローラーで `shell:startup`）に置きます。
+
+**macOS**（ターミナル）：`cc-ran-ui.app` を `/Applications` に置きます。署名は ad-hoc だけなので、ブラウザでダウンロードした場合は quarantine の属性を外します。外さないと「開発元を確認できない」と出て起動できません。
+
+```sh
+unzip -o cc-ran-ui-<バージョン>-macos-arm64.zip -d /Applications
+xattr -dr com.apple.quarantine /Applications/cc-ran-ui.app
+open /Applications/cc-ran-ui.app
+```
+
+Dock には出ず、メニューバーにだけアイコンが出ます。ログイン時に起動したい場合は、システム設定の「一般」→「ログイン項目」に追加します。
+
+**更新と解除**：トレイのメニューの「終了」で閉じてから、上書きまたは削除します。Windows では、動いている間は「使用中」で上書きできません。
+
+## リリースの作り方（メンテナー向け）
+
+タグを push すると、[`release.yml`](.github/workflows/release.yml) が Windows と macOS でテストを流し、2 つの zip を Release に添付します。
+
+| タグ | 添付されるもの |
+|---|---|
+| `monitor/v<バージョン>` | `cc-ran-<バージョン>-windows-x64.zip`、`cc-ran-<バージョン>-macos-arm64.zip` |
+| `ui/v<バージョン>` | `cc-ran-ui-<バージョン>-windows-x64.zip`（exe と DLL）、`cc-ran-ui-<バージョン>-macos-arm64.zip`（`cc-ran-ui.app`） |
 
 ```sh
 git tag monitor/v0.1.0
 git push origin monitor/v0.1.0
+git tag ui/v0.1.0
+git push origin ui/v0.1.0
 ```
 
 ## ビルドとテスト
@@ -141,4 +178,9 @@ zig build -Dtarget=aarch64-macos
 cd ui/avalonia
 dotnet build
 dotnet test
+# 配布物と同じ Native AOT の発行（Windows は Visual Studio の「C++ によるデスクトップ開発」が必要）
+dotnet publish src/CcRan.Ui -r win-x64 -c Release -o ../../publish/win-x64
+# macOS では発行の後に .app にまとめる
+dotnet publish src/CcRan.Ui -r osx-arm64 -c Release -o ../../publish/osx-arm64
+bash packaging/macos/build-app.sh ../../publish/osx-arm64 ../../dist
 ```

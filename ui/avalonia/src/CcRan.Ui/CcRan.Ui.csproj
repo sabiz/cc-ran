@@ -5,6 +5,10 @@
     <RootNamespace>CcRan.Ui</RootNamespace>
     <!-- Native AOT のため、バインディングはすべてコンパイル済みにする（リフレクションを使わない）。 -->
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
+    <!-- 配布物は Native AOT で発行する（dotnet publish -r <rid> -c Release）。 -->
+    <PublishAot>true</PublishAot>
+    <!-- 表示の文字列は自前で組み立てるので、カルチャのデータを持たない。 -->
+    <InvariantGlobalization>true</InvariantGlobalization>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Avalonia" />

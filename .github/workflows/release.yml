@@ -1,18 +1,23 @@
 name: release
 
-# タグ `monitor/v<ver>`（例 monitor/v0.1.0）を push すると、監視側の cc-ran を 2 ターゲット分ビルドし、
-# cc-ran-<ver>-windows-x64.zip と cc-ran-<ver>-macos-arm64.zip を GitHub Release に添付する（spec §10.2、§10.3）。
-# タグの push はリポジトリの持ち主が行う。UI 側（`ui/v*`）は plan 02 で足す。
+# タグを push すると、テストを流してから GitHub Release を作る。タグの push はリポジトリの持ち主が行う。
+# - `monitor/v<ver>`（例 monitor/v0.1.0）：監視側の cc-ran を 2 ターゲット分ビルドし、
+#   cc-ran-<ver>-windows-x64.zip と cc-ran-<ver>-macos-arm64.zip を添付する（spec §10.2、§10.3）。
+# - `ui/v<ver>`（例 ui/v0.1.0）：cc-ran-ui を Native AOT で発行し、
+#   cc-ran-ui-<ver>-windows-x64.zip（exe とネイティブライブラリ）と
+#   cc-ran-ui-<ver>-macos-arm64.zip（ad-hoc 署名した cc-ran-ui.app）を添付する。
 on:
   push:
     tags:
       - "monitor/v*"
+      - "ui/v*"
 
 permissions:
   contents: read
 
 jobs:
   test:
+    if: startsWith(github.ref_name, 'monitor/v')
     strategy:
       fail-fast: false
       matrix:
@@ -29,6 +34,7 @@ jobs:
       - run: zig build test
 
   release:
+    if: startsWith(github.ref_name, 'monitor/v')
     needs: test
     runs-on: ubuntu-latest
     permissions:
@@ -70,4 +76,86 @@ jobs:
           gh release create "$GITHUB_REF_NAME" dist/*.zip \
             --verify-tag \
             --title "cc-ran monitor ${ver}" \
+            --generate-notes
+
+  ui-build:
+    if: startsWith(github.ref_name, 'ui/v')
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            rid: win-x64
+            name: windows-x64
+          - os: macos-latest
+            rid: osx-arm64
+            name: macos-arm64
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: ui/avalonia
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: ui/avalonia/global.json
+      - name: Check the tag
+        run: |
+          set -euo pipefail
+          ver="${GITHUB_REF_NAME#ui/v}"
+          if [ -z "$ver" ] || [ "$ver" = "$GITHUB_REF_NAME" ]; then
+            echo "tag must look like ui/v<version>: $GITHUB_REF_NAME" >&2
+            exit 1
+          fi
+          echo "VER=$ver" >> "$GITHUB_ENV"
+      - run: dotnet test
+      - run: dotnet publish src/CcRan.Ui -r ${{ matrix.rid }} -c Release -o ../../publish
+      - name: Package (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        working-directory: .
+        run: |
+          # exe とネイティブライブラリ（*.dll）だけを入れる（.pdb は入れない）。
+          New-Item -ItemType Directory -Force dist | Out-Null
+          $files = Get-ChildItem publish -File | Where-Object { $_.Extension -in '.exe', '.dll' }
+          $files | ForEach-Object { $_.Name }
+          Compress-Archive -Path $files.FullName -DestinationPath "dist/cc-ran-ui-${env:VER}-${{ matrix.name }}.zip"
+      - name: Package (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          set -euo pipefail
+          bash packaging/macos/build-app.sh ../../publish ../../dist "$VER"
+          ditto -c -k --keepParent ../../dist/cc-ran-ui.app "../../dist/cc-ran-ui-${VER}-${{ matrix.name }}.zip"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: cc-ran-ui-${{ matrix.name }}
+          path: dist/*.zip
+          if-no-files-found: error
+
+  ui-release:
+    if: startsWith(github.ref_name, 'ui/v')
+    needs: ui-build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Create the release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          ver="${GITHUB_REF_NAME#ui/v}"
+          ls -l dist
+          unzip -l "dist/cc-ran-ui-${ver}-windows-x64.zip"
+          unzip -l "dist/cc-ran-ui-${ver}-macos-arm64.zip"
+          gh release create "$GITHUB_REF_NAME" dist/*.zip \
+            --verify-tag \
+            --title "cc-ran-ui ${ver}" \
             --generate-notes

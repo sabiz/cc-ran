@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleName</key>
+	<string>cc-ran-ui</string>
+	<key>CFBundleDisplayName</key>
+	<string>cc-ran-ui</string>
+	<key>CFBundleExecutable</key>
+	<string>cc-ran-ui</string>
+	<key>CFBundleIdentifier</key>
+	<string>io.github.sabiz.cc-ran-ui</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<!-- build-app.sh が引数のバージョンで書き換える。 -->
+	<key>CFBundleShortVersionString</key>
+	<string>0.0.0</string>
+	<key>CFBundleVersion</key>
+	<string>0.0.0</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>12.0</string>
+	<!-- トレイ（メニューバー）だけのアプリなので、Dock とアプリ切り替えに出さない。 -->
+	<key>LSUIElement</key>
+	<true/>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+</dict>
+</plist>
