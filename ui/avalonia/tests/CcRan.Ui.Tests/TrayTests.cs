@@ -58,35 +58,6 @@ public sealed class TrayIconRendererTests
         Assert.Equal(255, Alpha(4, 16));
     }
 
-    [Fact]
-    public void Zero_is_a_ring_with_a_transparent_center()
-    {
-        var pixels = TrayIconRenderer.RenderPixels(0, null);
-        byte Alpha(int x, int y) => pixels[((y * 32) + x) * 4 + 3];
-
-        Assert.Equal(0, Alpha(16, 16));
-        Assert.Equal(255, Alpha(3, 16));
-    }
-
-    /// <summary>白（B=G=R=A=255）のピクセルの座標。</summary>
-    private static List<(int X, int Y)> WhitePixels(byte[] pixels)
-    {
-        var white = new List<(int X, int Y)>();
-        for (var y = 0; y < TrayIconRenderer.Size; y++)
-        {
-            for (var x = 0; x < TrayIconRenderer.Size; x++)
-            {
-                var offset = ((y * TrayIconRenderer.Size) + x) * 4;
-                if (pixels[offset] == 255 && pixels[offset + 1] == 255 && pixels[offset + 2] == 255 && pixels[offset + 3] == 255)
-                {
-                    white.Add((x, y));
-                }
-            }
-        }
-
-        return white;
-    }
-
     [Theory]
     [InlineData(1, Attention.Done)]
     [InlineData(0, null)]
@@ -117,31 +88,6 @@ public sealed class TrayIconRendererTests
                     $"件数 {count}：ピクセル {i / 4} の BGR が A（{alpha}）を超えている");
             }
         }
-    }
-
-    [Fact]
-    public void Digits_stay_inside_the_circle()
-    {
-        const double center = TrayIconRenderer.Size / 2.0;
-        for (var count = 1; count <= 10; count++)
-        {
-            var white = WhitePixels(TrayIconRenderer.RenderPixels(count, Attention.Done));
-            Assert.NotEmpty(white);
-            foreach (var (x, y) in white)
-            {
-                var distance = Math.Sqrt(Math.Pow(x + 0.5 - center, 2) + Math.Pow(y + 0.5 - center, 2));
-                Assert.True(distance <= 13.0, $"件数 {count}：白のピクセル ({x},{y}) が中心から {distance:0.00}px");
-            }
-        }
-    }
-
-    [Fact]
-    public void Digits_are_tall_enough()
-    {
-        var white = WhitePixels(TrayIconRenderer.RenderPixels(8, Attention.Done));
-        var height = white.Max(p => p.Y) - white.Min(p => p.Y) + 1;
-
-        Assert.True(height >= 12, $"数字の高さが {height}px");
     }
 
     [Fact]

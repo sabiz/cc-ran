@@ -57,6 +57,21 @@ public static class IconPainter
         return pixels;
     }
 
+    /// <summary>
+    /// トレイのアイコン。アプリアイコンの右下に、最も重い状態の色の丸いバッジと白い数字を重ねる。
+    /// 件数 0 以下はアプリアイコンそのもの。
+    /// </summary>
+    public static byte[] TrayIcon(int size, int badgeCount, Attention? top) => throw new NotImplementedException();
+
+    /// <summary>バッジの文字。1〜9 はその数字、10 以上は <c>9+</c>。</summary>
+    public static string BadgeText(int badgeCount) => throw new NotImplementedException();
+
+    /// <summary>バッジの色（一覧ウィンドウの明るいテーマの状態の色）。それ以外の状態は灰色。</summary>
+    public static (byte R, byte G, byte B) BadgeColor(Attention? top) => throw new NotImplementedException();
+
+    /// <summary>一辺 <paramref name="size"/> のトレイのアイコンでの、バッジの位置と大きさ。</summary>
+    public static BadgeLayout Badge(int size, int badgeCount) => throw new NotImplementedException();
+
     /// <summary>100×100 の座標の点を覆う、いちばん上の部品の色。どれにも入らなければ null。</summary>
     private static Rgb? AppIconColorAt(double x, double y)
     {
@@ -116,3 +131,9 @@ public static class IconPainter
 
     private readonly record struct Rgb(byte R, byte G, byte B);
 }
+
+/// <summary>
+/// トレイのアイコンのバッジの位置と大きさ（ピクセル）。<see cref="Radius"/> は色の円の半径で、
+/// 白い縁はその外側に <see cref="RingWidth"/> の幅。文字は左上 (TextLeft, TextTop) から幅 TextWidth・高さ TextHeight。
+/// </summary>
+public readonly record struct BadgeLayout(double CenterX, double CenterY, double Radius, double RingWidth, int TextLeft, int TextTop, int TextWidth, int TextHeight);
