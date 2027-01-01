@@ -1,3 +1,5 @@
+using System.Globalization;
+
 namespace CcRan.Ui.Core.Icons;
 
 /// <summary>
@@ -10,10 +12,31 @@ public static class IconPainter
     /// <summary>1 ピクセルを縦横この数に分けて、塗る割合で縁を半透明にする。</summary>
     private const int Samples = 4;
 
+    private const int GlyphRows = 7;
+
     private static readonly Rgb Background = new(0x5C, 0x1D, 0x4F);
     private static readonly Rgb Petal = new(0xFF, 0xFF, 0xFF);
     private static readonly Rgb SidePetal = new(0xF2, 0xB3, 0xD6);
     private static readonly Rgb Stamen = new(0xFF, 0xD5, 0x4F);
+    private static readonly Rgb White = new(0xFF, 0xFF, 0xFF);
+
+    /// <summary>
+    /// 点の字形。各行の下位 <see cref="Glyph.Columns"/> ビットが左から右。
+    /// <c>+</c> は <c>9+</c> を小さいバッジに収めるため、3 列の細い字形にしてある。
+    /// </summary>
+    private static readonly Dictionary<char, Glyph> Glyphs = new()
+    {
+        ['1'] = new(5, [0b00100, 0b01100, 0b00100, 0b00100, 0b00100, 0b00100, 0b01110]),
+        ['2'] = new(5, [0b01110, 0b10001, 0b00001, 0b00010, 0b00100, 0b01000, 0b11111]),
+        ['3'] = new(5, [0b11111, 0b00010, 0b00100, 0b00010, 0b00001, 0b10001, 0b01110]),
+        ['4'] = new(5, [0b00010, 0b00110, 0b01010, 0b10010, 0b11111, 0b00010, 0b00010]),
+        ['5'] = new(5, [0b11111, 0b10000, 0b11110, 0b00001, 0b00001, 0b10001, 0b01110]),
+        ['6'] = new(5, [0b00110, 0b01000, 0b10000, 0b11110, 0b10001, 0b10001, 0b01110]),
+        ['7'] = new(5, [0b11111, 0b00001, 0b00010, 0b00100, 0b01000, 0b01000, 0b01000]),
+        ['8'] = new(5, [0b01110, 0b10001, 0b10001, 0b01110, 0b10001, 0b10001, 0b01110]),
+        ['9'] = new(5, [0b01110, 0b10001, 0b10001, 0b01111, 0b00001, 0b00010, 0b01100]),
+        ['+'] = new(3, [0b000, 0b000, 0b010, 0b111, 0b010, 0b000, 0b000]),
+    };
 
     /// <summary>
     /// 一辺 <paramref name="size"/> ピクセルのアプリアイコン。長さは <c>size * size * 4</c>。
@@ -22,8 +45,86 @@ public static class IconPainter
     public static byte[] AppIcon(int size)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(size);
-        var pixels = new byte[size * size * 4];
         var scale = 100.0 / size;
+        return Paint(size, (x, y) => AppIconColorAt(x * scale, y * scale));
+    }
+
+    /// <summary>
+    /// トレイのアイコン。アプリアイコンの右下に、最も重い状態の色の丸いバッジと白い数字を重ねる。
+    /// 件数 0 以下はアプリアイコンそのもの。
+    /// </summary>
+    public static byte[] TrayIcon(int size, int badgeCount, Attention? top)
+    {
+        if (badgeCount <= 0)
+        {
+            return AppIcon(size);
+        }
+
+        var b = Badge(size, badgeCount);
+        var (r, g, bl) = BadgeColor(top);
+        var fill = new Rgb(r, g, bl);
+        var outer = b.Radius + b.RingWidth;
+        var scale = 100.0 / size;
+
+        // 下から アプリアイコン → 白い縁の円 → 色の円。点ごとに、いちばん上の部品の色を選ぶ。
+        var pixels = Paint(size, (x, y) =>
+            InCircle(x, y, b.CenterX, b.CenterY, b.Radius) ? fill
+            : InCircle(x, y, b.CenterX, b.CenterY, outer) ? White
+            : AppIconColorAt(x * scale, y * scale));
+
+        DrawText(pixels, size, BadgeText(badgeCount), b.TextLeft, b.TextTop, DotSize(size));
+        return pixels;
+    }
+
+    /// <summary>バッジの文字。1〜9 はその数字、10 以上は <c>9+</c>。</summary>
+    public static string BadgeText(int badgeCount) =>
+        badgeCount >= 10 ? "9+" : badgeCount.ToString(CultureInfo.InvariantCulture);
+
+    /// <summary>バッジの色（一覧ウィンドウの明るいテーマの状態の色）。それ以外の状態は灰色。</summary>
+    public static (byte R, byte G, byte B) BadgeColor(Attention? top) => top switch
+    {
+        Attention.NeedsPermission => (0xC6, 0x28, 0x28),
+        Attention.NeedsInput => (0xBF, 0x36, 0x0C),
+        Attention.Error => (0xAD, 0x14, 0x57),
+        Attention.Done => (0x15, 0x65, 0xC0),
+        _ => (0x61, 0x61, 0x61),
+    };
+
+    /// <summary>
+    /// 一辺 <paramref name="size"/> のトレイのアイコンでの、バッジの位置と大きさ。
+    /// <list type="bullet">
+    /// <item>字形の 1 点は <c>size / 16</c> ピクセル（32 なら 2。16px に縮めても 1 点が 1 ピクセル残る）。</item>
+    /// <item>色の円は、文字の矩形の角から 1px 以上離れる最小の半径（0.5 刻み）。白い縁は 1 点の幅。</item>
+    /// <item>白い縁の外側が右下の角に接するように置く。文字が少ないほど円は小さく、アプリアイコンが多く見える。</item>
+    /// </list>
+    /// </summary>
+    public static BadgeLayout Badge(int size, int badgeCount)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(size);
+        var dot = DotSize(size);
+        var text = BadgeText(Math.Max(badgeCount, 1));
+        var width = (text.Sum(c => Glyphs[c].Columns) + (text.Length - 1)) * dot;
+        var height = GlyphRows * dot;
+
+        // 中心は整数のピクセル境界に置き、文字は中心から左右・上下に width / 2 と height / 2（端数は右・下へ）。
+        var reachX = width - (width / 2);
+        var reachY = height - (height / 2);
+        var radius = Math.Ceiling((Math.Sqrt((reachX * reachX) + (reachY * reachY)) + 1) * 2) / 2;
+        double ring = dot;
+        var center = size - (int)Math.Ceiling(radius + ring);
+        return new BadgeLayout(center, center, radius, ring, center - (width / 2), center - (height / 2), width, height);
+    }
+
+    private static int DotSize(int size) => Math.Max(1, size / 16);
+
+    /// <summary>
+    /// ピクセルを 4×4 の点に分け、点ごとに <paramref name="colorAt"/>（ピクセルの座標）の色を足して平均する。
+    /// null の点は透明。結果は乗算済みアルファの BGRA。
+    /// </summary>
+    private static byte[] Paint(int size, Func<double, double, Rgb?> colorAt)
+    {
+        const int n = Samples * Samples;
+        var pixels = new byte[size * size * 4];
         for (var y = 0; y < size; y++)
         {
             for (var x = 0; x < size; x++)
@@ -33,9 +134,7 @@ public static class IconPainter
                 {
                     for (var sx = 0; sx < Samples; sx++)
                     {
-                        var px = (x + ((sx + 0.5) / Samples)) * scale;
-                        var py = (y + ((sy + 0.5) / Samples)) * scale;
-                        if (AppIconColorAt(px, py) is { } c)
+                        if (colorAt(x + ((sx + 0.5) / Samples), y + ((sy + 0.5) / Samples)) is { } c)
                         {
                             b += c.B;
                             g += c.G;
@@ -45,7 +144,6 @@ public static class IconPainter
                     }
                 }
 
-                const int n = Samples * Samples;
                 var o = ((y * size) + x) * 4;
                 pixels[o] = (byte)(b / n);
                 pixels[o + 1] = (byte)(g / n);
@@ -57,20 +155,36 @@ public static class IconPainter
         return pixels;
     }
 
-    /// <summary>
-    /// トレイのアイコン。アプリアイコンの右下に、最も重い状態の色の丸いバッジと白い数字を重ねる。
-    /// 件数 0 以下はアプリアイコンそのもの。
-    /// </summary>
-    public static byte[] TrayIcon(int size, int badgeCount, Attention? top) => throw new NotImplementedException();
+    /// <summary>文字を、1 点 <paramref name="dot"/> ピクセルの不透明な白で、ピクセルにそろえて置く。字の間は 1 点あける。</summary>
+    private static void DrawText(byte[] pixels, int size, string text, int left, int top, int dot)
+    {
+        var originX = left;
+        foreach (var ch in text)
+        {
+            var glyph = Glyphs[ch];
+            for (var row = 0; row < GlyphRows; row++)
+            {
+                for (var column = 0; column < glyph.Columns; column++)
+                {
+                    if ((glyph.Rows[row] & (1 << (glyph.Columns - 1 - column))) == 0)
+                    {
+                        continue;
+                    }
 
-    /// <summary>バッジの文字。1〜9 はその数字、10 以上は <c>9+</c>。</summary>
-    public static string BadgeText(int badgeCount) => throw new NotImplementedException();
+                    for (var dy = 0; dy < dot; dy++)
+                    {
+                        for (var dx = 0; dx < dot; dx++)
+                        {
+                            var o = (((top + (row * dot) + dy) * size) + originX + (column * dot) + dx) * 4;
+                            pixels[o] = pixels[o + 1] = pixels[o + 2] = pixels[o + 3] = 0xFF;
+                        }
+                    }
+                }
+            }
 
-    /// <summary>バッジの色（一覧ウィンドウの明るいテーマの状態の色）。それ以外の状態は灰色。</summary>
-    public static (byte R, byte G, byte B) BadgeColor(Attention? top) => throw new NotImplementedException();
-
-    /// <summary>一辺 <paramref name="size"/> のトレイのアイコンでの、バッジの位置と大きさ。</summary>
-    public static BadgeLayout Badge(int size, int badgeCount) => throw new NotImplementedException();
+            originX += (glyph.Columns + 1) * dot;
+        }
+    }
 
     /// <summary>100×100 の座標の点を覆う、いちばん上の部品の色。どれにも入らなければ null。</summary>
     private static Rgb? AppIconColorAt(double x, double y)
@@ -130,6 +244,8 @@ public static class IconPainter
     private static double Square(double v) => v * v;
 
     private readonly record struct Rgb(byte R, byte G, byte B);
+
+    private sealed record Glyph(int Columns, byte[] Rows);
 }
 
 /// <summary>
