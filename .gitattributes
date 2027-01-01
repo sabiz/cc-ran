@@ -6,3 +6,6 @@ contracts/** text eol=lf
 # macOS の .app を組み立てるスクリプトと Info.plist は、どの OS で checkout しても LF にする
 *.sh text eol=lf
 *.plist text eol=lf
+# アイコンは生成物のバイナリ。改行の変換をしない
+*.ico binary
+*.icns binary

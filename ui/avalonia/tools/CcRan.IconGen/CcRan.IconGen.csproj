@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- アプリアイコンの .ico と .icns を書き出す生成ツール。使い方は Program.cs の先頭。 -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\CcRan.Ui.Core\CcRan.Ui.Core.csproj" />
+  </ItemGroup>
+</Project>
