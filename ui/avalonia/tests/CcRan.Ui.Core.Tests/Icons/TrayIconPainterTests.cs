@@ -77,6 +77,15 @@ public sealed class TrayIconPainterTests
     public void Badge_text_is_tall_enough_to_read_at_half_size() =>
         Assert.All(Counts, count => Assert.True(IconPainter.Badge(Size, count).TextHeight >= 14, $"{count} の文字が低すぎます（16px で読めません）"));
 
+    [Fact]
+    public void Badge_text_lines_up_with_the_16px_grid() =>
+        // 32px を 16px に縮めたとき、字形の 1 点（2px）がちょうど 1 ピクセルになるよう、文字の左上を偶数にそろえる。
+        Assert.All(Counts, count =>
+        {
+            var b = IconPainter.Badge(Size, count);
+            Assert.True(b.TextLeft % 2 == 0 && b.TextTop % 2 == 0, $"{count} の文字の左上 ({b.TextLeft}, {b.TextTop}) が 16px の格子からずれています（縮めるとにじみます）");
+        });
+
     [Theory]
     [InlineData(1, 0.5)]
     [InlineData(10, 0.3)]

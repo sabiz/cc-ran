@@ -93,9 +93,9 @@ public static class IconPainter
     /// <summary>
     /// 一辺 <paramref name="size"/> のトレイのアイコンでの、バッジの位置と大きさ。
     /// <list type="bullet">
-    /// <item>字形の 1 点は <c>size / 16</c> ピクセル（32 なら 2。16px に縮めても 1 点が 1 ピクセル残る）。</item>
+    /// <item>字形の 1 点は <c>size / 16</c> ピクセル（32 なら 2）。文字の左上を 1 点の倍数にそろえ、16px に縮めても 1 点がちょうど 1 ピクセルになるようにする。</item>
     /// <item>色の円は、文字の矩形の角から 1px 以上離れる最小の半径（0.5 刻み）。白い縁は 1 点の幅。</item>
-    /// <item>白い縁の外側が右下の角に接するように置く。文字が少ないほど円は小さく、アプリアイコンが多く見える。</item>
+    /// <item>白い縁の外側が右下の角に接するように置き、文字をそろえるために必要なら左上へずらす。文字が少ないほど円は小さく、アプリアイコンが多く見える。</item>
     /// </list>
     /// </summary>
     public static BadgeLayout Badge(int size, int badgeCount)
@@ -111,11 +111,15 @@ public static class IconPainter
         var reachY = height - (height / 2);
         var radius = Math.Ceiling((Math.Sqrt((reachX * reachX) + (reachY * reachY)) + 1) * 2) / 2;
         double ring = dot;
-        var center = size - (int)Math.Ceiling(radius + ring);
-        return new BadgeLayout(center, center, radius, ring, center - (width / 2), center - (height / 2), width, height);
+        var farthest = size - (int)Math.Ceiling(radius + ring);
+        var left = AlignDown(farthest - (width / 2), dot);
+        var top = AlignDown(farthest - (height / 2), dot);
+        return new BadgeLayout(left + (width / 2), top + (height / 2), radius, ring, left, top, width, height);
     }
 
     private static int DotSize(int size) => Math.Max(1, size / 16);
+
+    private static int AlignDown(int value, int step) => value - (((value % step) + step) % step);
 
     /// <summary>
     /// ピクセルを 4×4 の点に分け、点ごとに <paramref name="colorAt"/>（ピクセルの座標）の色を足して平均する。
