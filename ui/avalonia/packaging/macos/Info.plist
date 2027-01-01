@@ -12,6 +12,8 @@
 	<string>io.github.sabiz.cc-ran-ui</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
+	<key>CFBundleIconFile</key>
+	<string>cc-ran-ui</string>
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<!-- build-app.sh が引数のバージョンで書き換える。 -->

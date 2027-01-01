@@ -9,11 +9,17 @@
     <PublishAot>true</PublishAot>
     <!-- 表示の文字列は自前で組み立てるので、カルチャのデータを持たない。 -->
     <InvariantGlobalization>true</InvariantGlobalization>
+    <!-- exe のアイコン（エクスプローラーやタスクバーに出る）。生成ツール tools/CcRan.IconGen が書き出したもの。 -->
+    <ApplicationIcon>Assets\cc-ran-ui.ico</ApplicationIcon>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Avalonia" />
     <PackageReference Include="Avalonia.Desktop" />
     <PackageReference Include="Avalonia.Themes.Fluent" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- 一覧ウィンドウのアイコン（avares://cc-ran-ui/Assets/cc-ran-ui.ico）。 -->
+    <AvaloniaResource Include="Assets\cc-ran-ui.ico" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\CcRan.Ui.Core\CcRan.Ui.Core.csproj" />

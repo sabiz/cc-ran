@@ -5,6 +5,7 @@
         x:Class="CcRan.Ui.Views.SessionListWindow"
         x:DataType="core:SessionListViewModel"
         Title="cc-ran"
+        Icon="avares://cc-ran-ui/Assets/cc-ran-ui.ico"
         Width="560" Height="640" MinWidth="360" MinHeight="240"
         ExtendClientAreaToDecorationsHint="True" CanMaximize="False">
   <Window.Styles>

@@ -22,13 +22,21 @@ if [ ! -x "$publish_dir/cc-ran-ui" ]; then
   exit 1
 fi
 
+if [ ! -f "$here/cc-ran-ui.icns" ]; then
+  echo "アイコン（cc-ran-ui.icns）が見つかりません: $here（ui/avalonia で dotnet run --project tools/CcRan.IconGen）" >&2
+  exit 1
+fi
+
 app="$out_dir/cc-ran-ui.app"
 rm -rf "$app"
-mkdir -p "$app/Contents/MacOS"
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 
 cp "$here/Info.plist" "$app/Contents/Info.plist"
 /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $version" "$app/Contents/Info.plist"
 /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $version" "$app/Contents/Info.plist"
+
+# Info.plist の CFBundleIconFile（cc-ran-ui）が指すアイコン。
+cp "$here/cc-ran-ui.icns" "$app/Contents/Resources/"
 
 # 実行ファイルと、それが読み込むネイティブライブラリだけを入れる（.dSYM などのデバッグ情報は入れない）。
 cp "$publish_dir/cc-ran-ui" "$app/Contents/MacOS/"
